@@ -217,7 +217,7 @@ jest.mock("@/stores/agentsManagerStore", () => ({
     }),
 }));
 
-jest.mock("@/utils/reactflowUtils", () => ({
+jest.mock("@/utils/reactFlowUtils", () => ({
   createAgentComponent: jest.fn(),
   downloadNode: jest.fn(),
   getNodeId: jest.fn().mockReturnValue("test-node-id"),

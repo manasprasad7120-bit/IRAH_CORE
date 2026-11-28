@@ -9,9 +9,8 @@ WORKDIR /app
 RUN pip install --upgrade pip && pip install uv
 
 COPY pyproject.toml uv.lock ./
-RUN uv pip install --system . && pip install toml
-
 COPY app ./app
+RUN uv pip install --system . && pip install toml
 
 EXPOSE 8002
 

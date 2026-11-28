@@ -18,7 +18,7 @@ import useAlertStore from "@/stores/alertStore";
 import useAgentsManagerStore from "@/stores/agentsManagerStore";
 import { useFolderStore } from "@/stores/foldersStore";
 import type { AgentType } from "@/types/agent";
-import { createNewAgent } from "@/utils/reactflowUtils";
+import { createNewAgent } from "@/utils/reactFlowUtils";
 
 type TransferMode = "move" | "copy";
 

@@ -1,0 +1,35 @@
+FROM node:20-alpine AS build
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+
+ARG BACKEND_URL
+ARG VITE_PROXY_TARGET
+ARG HOST_IP
+ARG AZURE_CLIENT_ID
+ARG AZURE_TENANT_ID
+ARG MSAL_REDIRECT_URI
+ARG MSAL_POST_LOGOUT_REDIRECT_URI
+ARG NODE_OPTIONS=--max-old-space-size=4096
+
+ENV BACKEND_URL=${BACKEND_URL} \
+    VITE_PROXY_TARGET=${VITE_PROXY_TARGET} \
+    HOST_IP=${HOST_IP} \
+    AZURE_CLIENT_ID=${AZURE_CLIENT_ID} \
+    AZURE_TENANT_ID=${AZURE_TENANT_ID} \
+    MSAL_REDIRECT_URI=${MSAL_REDIRECT_URI} \
+    MSAL_POST_LOGOUT_REDIRECT_URI=${MSAL_POST_LOGOUT_REDIRECT_URI} \
+    NODE_OPTIONS=${NODE_OPTIONS}
+
+RUN npm run build
+
+FROM nginxinc/nginx-unprivileged:1.27-alpine
+
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/build /usr/share/nginx/html
+
+EXPOSE 8080

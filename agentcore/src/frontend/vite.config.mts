@@ -49,7 +49,10 @@ export default defineConfig(({ mode }) => {
     path: path.resolve(__dirname, "../../.env"),
   });
 
-  const envAgentCore = expandEnvVars(envAgentCoreResult.parsed || {});
+  const envAgentCore = expandEnvVars({
+    ...(envAgentCoreResult.parsed || {}),
+    ...env,
+  });
   const hostIp =
     envAgentCore.HOST_IP ||
     env.HOST_IP ||

@@ -23,7 +23,7 @@ jest.mock("@/stores/agentStore", () => ({
   ),
 }));
 
-jest.mock("@/utils/reactflowUtils", () => ({
+jest.mock("@/utils/reactFlowUtils", () => ({
   checkChatInput: jest.fn((nodes) =>
     nodes.some((node: any) => node.type === "ChatInput"),
   ),
@@ -608,10 +608,10 @@ describe("SidebarItemsList", () => {
       // Verify all mocked functions were called
       expect(require("@/stores/agentStore").default).toHaveBeenCalled();
       expect(
-        require("@/utils/reactflowUtils").checkChatInput,
+        require("@/utils/reactFlowUtils").checkChatInput,
       ).toHaveBeenCalled();
       expect(
-        require("@/utils/reactflowUtils").checkWebhookInput,
+        require("@/utils/reactFlowUtils").checkWebhookInput,
       ).toHaveBeenCalled();
       expect(
         require("../../helpers/disable-item").disableItem,

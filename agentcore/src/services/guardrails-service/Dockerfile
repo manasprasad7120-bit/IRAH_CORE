@@ -6,12 +6,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN pip install --upgrade pip && pip install uv
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --upgrade pip \
+    && pip install uv
 
 COPY pyproject.toml uv.lock ./
-RUN uv pip install --system .
-
 COPY app ./app
+RUN uv pip install --system .
 
 EXPOSE 8005
 
