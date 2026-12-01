@@ -49,9 +49,22 @@ export default defineConfig(({ mode }) => {
     path: path.resolve(__dirname, "../../.env"),
   });
 
+  const buildEnv: Record<string, string> = {};
+  for (const key of [
+    "AZURE_CLIENT_ID",
+    "AZURE_TENANT_ID",
+    "MSAL_AUTHORITY",
+    "MSAL_REDIRECT_URI",
+    "MSAL_POST_LOGOUT_REDIRECT_URI",
+  ]) {
+    const value = process.env[key];
+    if (value !== undefined) buildEnv[key] = value;
+  }
+
   const envAgentCore = expandEnvVars({
     ...(envAgentCoreResult.parsed || {}),
     ...env,
+    ...buildEnv,
   });
   const hostIp =
     envAgentCore.HOST_IP ||

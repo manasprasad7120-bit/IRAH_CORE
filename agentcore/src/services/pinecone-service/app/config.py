@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     key_vault_api_key_secret_name: str | None = None
     key_vault_pinecone_api_key_secret_name: str | None = None
     key_vault_database_url_secret_name: str | None = None
+    key_vault_encryption_key_secret_name: str | None = None
 
     pinecone_api_key: str = ""
     default_cloud: str = "aws"
@@ -122,6 +123,9 @@ def get_settings() -> Settings:
         if not (settings.key_vault_database_url_secret_name or "").strip():
             msg = "PINECONE_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME is required."
             raise RuntimeError(msg)
+        if not (settings.key_vault_encryption_key_secret_name or "").strip():
+            msg = "PINECONE_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME is required."
+            raise RuntimeError(msg)
 
         settings.api_key = _resolve_required_secret(
             settings.key_vault_api_key_secret_name.strip(),
@@ -134,5 +138,9 @@ def get_settings() -> Settings:
         settings.database_url = _resolve_required_secret(
             settings.key_vault_database_url_secret_name.strip(),
             "PINECONE_SERVICE_DATABASE_URL",
+        )
+        settings.encryption_key = _resolve_required_secret(
+            settings.key_vault_encryption_key_secret_name.strip(),
+            "PINECONE_SERVICE_ENCRYPTION_KEY",
         )
     return settings

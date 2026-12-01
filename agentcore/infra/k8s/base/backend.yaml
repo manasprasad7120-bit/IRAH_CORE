@@ -1,0 +1,111 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentcore-backend
+  namespace: agentcore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agentcore-backend
+  template:
+    metadata:
+      labels:
+        app: agentcore-backend
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: agentcore
+      containers:
+        - name: backend
+          image: REPLACE_WITH_ACR/agentcore-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 7860
+          envFrom:
+            - configMapRef:
+                name: agentcore-runtime
+          env:
+            - name: AGENTCORE_KEY_VAULT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: agentcore-runtime
+                  key: KEY_VAULT_URI
+            - name: AGENTCORE_KEY_VAULT_DATABASE_URL_SECRET_NAME
+              value: database-url-agentcore
+            - name: AGENTCORE_KEY_VAULT_SECRET_KEY_SECRET_NAME
+              value: agentcore-secret-key
+            - name: AGENTCORE_KEY_VAULT_INTERNAL_SECRET_SECRET_NAME
+              value: agentcore-internal-secret
+            - name: AGENTCORE_KEY_VAULT_BACKEND_SERVICE_API_KEY_SECRET_NAME
+              value: backend-service-api-key
+            - name: AGENTCORE_KEY_VAULT_MODEL_SERVICE_API_KEY_SECRET_NAME
+              value: model-service-api-key
+            - name: AGENTCORE_KEY_VAULT_MCP_SERVICE_API_KEY_SECRET_NAME
+              value: mcp-service-api-key
+            - name: AGENTCORE_KEY_VAULT_GUARDRAILS_SERVICE_API_KEY_SECRET_NAME
+              value: guardrails-service-api-key
+            - name: AGENTCORE_KEY_VAULT_GRAPH_RAG_SERVICE_API_KEY_SECRET_NAME
+              value: graph-rag-service-api-key
+            - name: AGENTCORE_KEY_VAULT_PINECONE_SERVICE_API_KEY_SECRET_NAME
+              value: pinecone-service-api-key
+            - name: AGENTCORE_CONFIG_DIR
+              value: /tmp/agentcore
+            - name: STORAGE_TYPE
+              value: azure
+            - name: AZURE_STORAGE_CONTAINER_NAME
+              value: agentcore-knowledge-container
+            - name: MODEL_SERVICE_URL
+              value: http://model-service:8001
+            - name: MCP_SERVICE_URL
+              value: http://mcp-service:8002
+            - name: GUARDRAILS_SERVICE_URL
+              value: http://guardrails-service:8005
+            - name: CACHE_EXPIRE
+              value: "3600"
+            - name: REDIS_CACHE_EXPIRE
+              value: "3600"
+            - name: TELEMETRY_BASE_URL
+              value: ""
+            - name: HOST
+              value: localhost
+            - name: PORT
+              value: "7860"
+            - name: ALEMBIC_LOG_FILE
+              value: /tmp/agentcore/alembic.log
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentcore-backend
+  namespace: agentcore
+spec:
+  type: ClusterIP
+  selector:
+    app: agentcore-backend
+  ports:
+    - name: http
+      port: 7860
+      targetPort: http

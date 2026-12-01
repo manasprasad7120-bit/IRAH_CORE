@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentcore-frontend
+  namespace: agentcore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agentcore-frontend
+  template:
+    metadata:
+      labels:
+        app: agentcore-frontend
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: frontend
+          image: REPLACE_WITH_ACR/agentcore-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: https
+              containerPort: 8443
+          volumeMounts:
+            - name: staging-tls
+              mountPath: /etc/nginx/tls
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: https
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: https
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: staging-tls
+          secret:
+            secretName: agentcore-staging-tls
+            defaultMode: 0444
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentcore-frontend
+  namespace: agentcore
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-health-probe-request-path: /health
+    service.beta.kubernetes.io/azure-load-balancer-resource-group: REPLACE_WITH_AZURE_RESOURCE_GROUP
+spec:
+  type: LoadBalancer
+  loadBalancerIP: REPLACE_WITH_PUBLIC_IP
+  selector:
+    app: agentcore-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: https
+      port: 443
+      targetPort: https

@@ -1,7 +1,17 @@
 import { LogLevel } from '@azure/msal-browser';
 
+const env = {
+    AZURE_CLIENT_ID: process.env.AZURE_CLIENT_ID,
+    AZURE_TENANT_ID: process.env.AZURE_TENANT_ID,
+    MSAL_AUTHORITY: process.env.MSAL_AUTHORITY,
+    MSAL_REDIRECT_URI: process.env.MSAL_REDIRECT_URI,
+    AZURE_REDIRECT_URI: process.env.AZURE_REDIRECT_URI,
+    MSAL_POST_LOGOUT_REDIRECT_URI: process.env.MSAL_POST_LOGOUT_REDIRECT_URI,
+    MSAL_SCOPES: process.env.MSAL_SCOPES,
+};
+
 const readEnv = (key) => {
-    const value = process.env[key];
+    const value = env[key];
     if (!value) return undefined;
     const trimmed = String(value).trim();
     if (!trimmed || trimmed.includes("${")) return undefined;

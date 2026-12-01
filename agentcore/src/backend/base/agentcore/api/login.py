@@ -23,6 +23,7 @@ from agentcore.services.auth.utils import (
     create_user_tokens,
     get_password_hash,
 )
+from agentcore.azure_sso import get_allowed_azure_issuer
 from agentcore.services.database.models.user.crud import get_user_by_id
 from agentcore.services.deps import get_settings_service
 from agentcore.services.database.models.user.model import User
@@ -236,12 +237,20 @@ async def azure_sso_login(
         jwks = (await client.get(jwks_url)).json()
 
     try:
+        unverified_payload = jwt.get_unverified_claims(body.idToken)
+        issuer = get_allowed_azure_issuer(
+            unverified_payload,
+            auth_settings.AZURE_TENANT_ID,
+        )
+        if issuer is None:
+            raise ValueError("Azure token issuer is not allowed")
+
         payload = jwt.decode(
             body.idToken,
             jwks,
             algorithms=["RS256"],
             audience=auth_settings.AZURE_CLIENT_ID,
-            issuer=f"https://login.microsoftonline.com/{auth_settings.AZURE_TENANT_ID}/v2.0",
+            issuer=issuer,
         )
     except Exception as e:
         from agentcore.observability.metrics_registry import record_login_attempt

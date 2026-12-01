@@ -1,0 +1,159 @@
+parameters:
+  - name: provisionInfrastructure
+    displayName: "Provision Azure infrastructure (billable)"
+    type: boolean
+    default: false
+  - name: deployApplication
+    displayName: "Build and deploy core application"
+    type: boolean
+    default: true
+  - name: deployExternalServices
+    displayName: "Deploy Graph-RAG and Pinecone (requires external credentials)"
+    type: boolean
+    default: false
+
+trigger:
+  branches:
+    include:
+      - main
+
+pr: none
+
+pool:
+  name: AgentCorePrivatePool
+
+variables:
+  AZURE_SERVICE_CONNECTION: "AgentCore-Azure"
+  ENTRA_CLIENT_ID: "eda0667e-2dc9-4876-8153-970eadcf6a92"
+  ENTRA_TENANT_ID: "46bca45a-a620-4d48-af3d-f65ead1e29df"
+  PLATFORM_ROOT_EMAIL: "manasprasad712@gmail.com"
+  MSAL_AUTHORITY: "https://login.microsoftonline.com/common"
+  MSAL_REDIRECT_URI: "https://172.212.180.156/agents"
+  MSAL_POST_LOGOUT_REDIRECT_URI: "https://172.212.180.156"
+  TF_WORKING_DIR: "$(Build.SourcesDirectory)/agentcore/infra/terraform"
+  K8S_DIR: "$(Build.SourcesDirectory)/agentcore/infra/k8s/base"
+  IMAGE_TAG: "$(Build.BuildId)"
+
+stages:
+  - stage: Infrastructure
+    displayName: "Terraform infrastructure"
+    condition: and(succeeded(), eq('${{ parameters.provisionInfrastructure }}', 'true'))
+    jobs:
+      - job: ApplyTerraform
+        steps:
+          - task: AzureCLI@2
+            displayName: "Plan and apply Terraform"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: "$(TF_WORKING_DIR)"
+              inlineScript: |
+                set -euo pipefail
+                terraform init -input=false \
+                  -backend-config="resource_group_name=$(TFSTATE_RESOURCE_GROUP)" \
+                  -backend-config="storage_account_name=$(TFSTATE_STORAGE_ACCOUNT)" \
+                  -backend-config="container_name=$(TFSTATE_CONTAINER)" \
+                  -backend-config="key=agentcore-prod.tfstate" \
+                  -backend-config="use_azuread_auth=true"
+                terraform plan -input=false -out=tfplan
+                terraform apply -input=false -auto-approve tfplan
+
+  - stage: Application
+    displayName: "Build and deploy AgentCore"
+    dependsOn: Infrastructure
+    condition: and(not(failed()), not(canceled()), in(dependencies.Infrastructure.result, 'Succeeded', 'Skipped'), eq('${{ parameters.deployApplication }}', 'true'), eq('${{ parameters.provisionInfrastructure }}', 'false'))
+    jobs:
+      - job: BuildDeploy
+        steps:
+          - task: AzureCLI@2
+            displayName: "Build, push, and deploy core services"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                TF_DIR="$(TF_WORKING_DIR)"
+                REPO="$(Build.SourcesDirectory)"
+
+                terraform -chdir="$TF_DIR" init -input=false \
+                  -backend-config="resource_group_name=$(TFSTATE_RESOURCE_GROUP)" \
+                  -backend-config="storage_account_name=$(TFSTATE_STORAGE_ACCOUNT)" \
+                  -backend-config="container_name=$(TFSTATE_CONTAINER)" \
+                  -backend-config="key=agentcore-prod.tfstate" \
+                  -backend-config="use_azuread_auth=true"
+
+                ACR_NAME="$(terraform -chdir="$TF_DIR" output -raw acr_name)"
+                ACR_SERVER="$(terraform -chdir="$TF_DIR" output -raw acr_login_server)"
+                RG_NAME="$(terraform -chdir="$TF_DIR" output -raw resource_group_name)"
+                AKS_NAME="$(terraform -chdir="$TF_DIR" output -raw aks_name)"
+                KV_URI="$(terraform -chdir="$TF_DIR" output -raw key_vault_uri)"
+                REDIS_HOST="$(terraform -chdir="$TF_DIR" output -raw redis_hostname)"
+                REDIS_PORT="$(terraform -chdir="$TF_DIR" output -raw redis_port)"
+                BLOB_URL="$(terraform -chdir="$TF_DIR" output -raw storage_account_url)"
+                WORKLOAD_CLIENT_ID="$(terraform -chdir="$TF_DIR" output -raw workload_identity_client_id)"
+                PUBLIC_IP="$(terraform -chdir="$TF_DIR" output -raw frontend_public_ip)"
+
+                az acr login --name "$ACR_NAME"
+                build_and_push() {
+                  image="$1"
+                  context="$2"
+                  docker build -t "$ACR_SERVER/$image:$IMAGE_TAG" "$context"
+                  docker push "$ACR_SERVER/$image:$IMAGE_TAG"
+                }
+                build_and_push agentcore-backend "$REPO/agentcore/src/backend"
+                docker build \
+                  --build-arg AZURE_CLIENT_ID="$(ENTRA_CLIENT_ID)" \
+                  --build-arg AZURE_TENANT_ID="$(ENTRA_TENANT_ID)" \
+                  --build-arg MSAL_AUTHORITY="$(MSAL_AUTHORITY)" \
+                  --build-arg MSAL_REDIRECT_URI="$(MSAL_REDIRECT_URI)" \
+                  --build-arg MSAL_POST_LOGOUT_REDIRECT_URI="$(MSAL_POST_LOGOUT_REDIRECT_URI)" \
+                  -t "$ACR_SERVER/agentcore-frontend:$IMAGE_TAG" \
+                  "$REPO/agentcore/src/frontend"
+                docker push "$ACR_SERVER/agentcore-frontend:$IMAGE_TAG"
+                build_and_push agentcore-model-service "$REPO/agentcore/src/services/model-service"
+                build_and_push agentcore-mcp-service "$REPO/agentcore/src/services/mcp-service"
+                build_and_push agentcore-guardrails-service "$REPO/agentcore/src/services/guardrails-service"
+                build_and_push agentcore-region-gateway "$REPO/agentcore/src/services/region-gateway"
+
+                az aks get-credentials --resource-group "$RG_NAME" --name "$AKS_NAME" --overwrite-existing
+                kubectl create namespace agentcore --dry-run=client -o yaml | kubectl apply -f -
+                kubectl create configmap agentcore-runtime -n agentcore \
+                  --from-literal=KEY_VAULT_URI="$KV_URI" \
+                  --from-literal=AZURE_STORAGE_ACCOUNT_URL="$BLOB_URL" \
+                  --from-literal=REDIS_HOST="$REDIS_HOST" \
+                  --from-literal=REDIS_PORT="$REDIS_PORT" \
+                  --from-literal=REDIS_SSL=true \
+                  --from-literal=REDIS_ENTRA_SCOPE=https://redis.azure.com/.default \
+                  --from-literal=AGENTCORE_AZURE_CLIENT_ID="$(ENTRA_CLIENT_ID)" \
+                  --from-literal=AGENTCORE_AZURE_TENANT_ID="$(ENTRA_TENANT_ID)" \
+                  --from-literal=AGENTCORE_PLATFORM_ROOT_EMAIL="$(PLATFORM_ROOT_EMAIL)" \
+                  --dry-run=client -o yaml | kubectl apply -f -
+
+                sed "s#REPLACE_WITH_WORKLOAD_IDENTITY_CLIENT_ID#$WORKLOAD_CLIENT_ID#g" \
+                  "$K8S_DIR/service-account.yaml" | kubectl apply -f -
+                kubectl apply -f "$K8S_DIR/namespace.yaml"
+                for manifest in backend.yaml frontend.yaml services.yaml; do
+                  sed "s#REPLACE_WITH_ACR#$ACR_SERVER#g" "$K8S_DIR/$manifest" |
+                    sed "s#REPLACE_WITH_PUBLIC_IP#$PUBLIC_IP#g" |
+                    sed "s#REPLACE_WITH_AZURE_RESOURCE_GROUP#$RG_NAME#g" |
+                    sed "s/:latest/:$IMAGE_TAG/g" |
+                    kubectl apply -f -
+                done
+                kubectl rollout status deployment/agentcore-backend -n agentcore --timeout=10m
+                kubectl rollout status deployment/agentcore-frontend -n agentcore --timeout=10m
+                kubectl rollout status deployment/model-service -n agentcore --timeout=10m
+                kubectl rollout status deployment/mcp-service -n agentcore --timeout=10m
+                kubectl rollout status deployment/guardrails-service -n agentcore --timeout=10m
+                kubectl rollout status deployment/region-gateway -n agentcore --timeout=10m
+
+                if [[ "${{ parameters.deployExternalServices }}" == "true" ]]; then
+                  build_and_push agentcore-graph-rag-service "$REPO/agentcore/src/services/graph-rag-service"
+                  build_and_push agentcore-pinecone-service "$REPO/agentcore/src/services/pinecone-service"
+                  sed "s#REPLACE_WITH_ACR#$ACR_SERVER#g" "$K8S_DIR/optional-external-services.yaml" |
+                    sed "s/:latest/:$IMAGE_TAG/g" |
+                    kubectl apply -f -
+                  kubectl rollout status deployment/graph-rag-service -n agentcore --timeout=10m
+                  kubectl rollout status deployment/pinecone-service -n agentcore --timeout=10m
+                fi

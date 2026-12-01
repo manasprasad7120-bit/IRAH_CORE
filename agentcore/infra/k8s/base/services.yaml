@@ -1,0 +1,291 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-service
+  namespace: agentcore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: model-service
+  template:
+    metadata:
+      labels:
+        app: model-service
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: agentcore
+      containers:
+        - name: model-service
+          image: REPLACE_WITH_ACR/agentcore-model-service:latest
+          ports:
+            - name: http
+              containerPort: 8001
+          envFrom:
+            - configMapRef:
+                name: agentcore-runtime
+          env:
+            - name: MODEL_SERVICE_KEY_VAULT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: agentcore-runtime
+                  key: KEY_VAULT_URI
+            - name: MODEL_SERVICE_KEY_VAULT_API_KEY_SECRET_NAME
+              value: model-service-api-key
+            - name: MODEL_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME
+              value: database-url-model-service
+            - name: MODEL_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME
+              value: model-service-encryption-key
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-service
+  namespace: agentcore
+spec:
+  selector:
+    app: model-service
+  ports:
+    - name: http
+      port: 8001
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-service
+  namespace: agentcore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mcp-service
+  template:
+    metadata:
+      labels:
+        app: mcp-service
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: agentcore
+      containers:
+        - name: mcp-service
+          image: REPLACE_WITH_ACR/agentcore-mcp-service:latest
+          ports:
+            - name: http
+              containerPort: 8002
+          envFrom:
+            - configMapRef:
+                name: agentcore-runtime
+          env:
+            - name: MCP_SERVICE_KEY_VAULT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: agentcore-runtime
+                  key: KEY_VAULT_URI
+            - name: MCP_SERVICE_KEY_VAULT_API_KEY_SECRET_NAME
+              value: mcp-service-api-key
+            - name: MCP_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME
+              value: database-url-mcp-service
+            - name: MCP_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME
+              value: mcp-service-encryption-key
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-service
+  namespace: agentcore
+spec:
+  selector:
+    app: mcp-service
+  ports:
+    - name: http
+      port: 8002
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guardrails-service
+  namespace: agentcore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: guardrails-service
+  template:
+    metadata:
+      labels:
+        app: guardrails-service
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: agentcore
+      containers:
+        - name: guardrails-service
+          image: REPLACE_WITH_ACR/agentcore-guardrails-service:latest
+          ports:
+            - name: http
+              containerPort: 8005
+          envFrom:
+            - configMapRef:
+                name: agentcore-runtime
+          env:
+            - name: GUARDRAILS_SERVICE_KEY_VAULT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: agentcore-runtime
+                  key: KEY_VAULT_URI
+            - name: GUARDRAILS_SERVICE_KEY_VAULT_API_KEY_SECRET_NAME
+              value: guardrails-service-api-key
+            - name: GUARDRAILS_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME
+              value: database-url-guardrails-service
+            - name: GUARDRAILS_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME
+              value: guardrails-service-encryption-key
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guardrails-service
+  namespace: agentcore
+spec:
+  selector:
+    app: guardrails-service
+  ports:
+    - name: http
+      port: 8005
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: region-gateway
+  namespace: agentcore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: region-gateway
+  template:
+    metadata:
+      labels:
+        app: region-gateway
+        azure.workload.identity/use: "true"
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: agentcore
+      containers:
+        - name: region-gateway
+          image: REPLACE_WITH_ACR/agentcore-region-gateway:latest
+          ports:
+            - name: http
+              containerPort: 8006
+          envFrom:
+            - configMapRef:
+                name: agentcore-runtime
+          env:
+            - name: REGION_GATEWAY_KEY_VAULT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: agentcore-runtime
+                  key: KEY_VAULT_URI
+            - name: REGION_GATEWAY_KEY_VAULT_REGIONS_SECRET
+              value: agentcore-region-registry
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: region-gateway
+  namespace: agentcore
+spec:
+  selector:
+    app: region-gateway
+  ports:
+    - name: http
+      port: 8006
+      targetPort: http

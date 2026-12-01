@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     key_vault_api_key_secret_name: str | None = None
     key_vault_neo4j_password_secret_name: str | None = None
     key_vault_database_url_secret_name: str | None = None
+    key_vault_encryption_key_secret_name: str | None = None
 
     # Neo4j
     neo4j_uri: str = ""
@@ -126,6 +127,9 @@ def get_settings() -> Settings:
         if not (settings.key_vault_database_url_secret_name or "").strip():
             msg = "GRAPH_RAG_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME is required."
             raise RuntimeError(msg)
+        if not (settings.key_vault_encryption_key_secret_name or "").strip():
+            msg = "GRAPH_RAG_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME is required."
+            raise RuntimeError(msg)
 
         settings.api_key = _resolve_required_secret(
             settings.key_vault_api_key_secret_name.strip(),
@@ -138,5 +142,9 @@ def get_settings() -> Settings:
         settings.database_url = _resolve_required_secret(
             settings.key_vault_database_url_secret_name.strip(),
             "GRAPH_RAG_SERVICE_DATABASE_URL",
+        )
+        settings.encryption_key = _resolve_required_secret(
+            settings.key_vault_encryption_key_secret_name.strip(),
+            "GRAPH_RAG_SERVICE_ENCRYPTION_KEY",
         )
     return settings

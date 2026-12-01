@@ -42,3 +42,7 @@ output "storage_account_url" {
   value = azurerm_storage_account.main.primary_blob_endpoint
 }
 
+output "frontend_public_ip" {
+  value = azurerm_public_ip.frontend.ip_address
+}
+
