@@ -16,8 +16,8 @@ variables:
   entraClientId: 'eda0667e-2dc9-4876-8153-970eadcf6a92'
   entraTenantId: '46bca45a-a620-4d48-af3d-f65ead1e29df'
   msalAuthority: 'https://login.microsoftonline.com/common'
-  msalRedirectUri: 'https://172.212.180.156/agents'
-  msalPostLogoutRedirectUri: 'https://172.212.180.156'
+  msalRedirectUri: 'https://irahsolutions.in/agents'
+  msalPostLogoutRedirectUri: 'https://irahsolutions.in'
 
 stages:
   - stage: BuildDeploy
