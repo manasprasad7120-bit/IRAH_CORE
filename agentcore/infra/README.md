@@ -106,28 +106,18 @@ not upload or commit local state/plan files.
    Review the plan and displayed billable resources before approving
    `terraform apply`. Do not save or share a plan file; Terraform state
    contains credentials.
-4. The Terraform stack creates the private network and AKS, but **does not
-   create an Azure DevOps agent VM**. Create a Linux self-hosted agent in the
-   VNet, register it in the `AgentCorePrivatePool` pool, and provide Docker
-   access plus connectivity to the private endpoints. Do not use a
-   Microsoft-hosted agent: it cannot reach private ACR or the private AKS API.
-5. From that private agent, run Terraform with
-   `key_vault_public_network_access_enabled=false` (the default) in a reviewed
-   apply. The private endpoint remains available. Then remove the temporary
-   local IP's state-storage firewall exception once no longer needed. Never
-   broaden Key Vault access to the internet to work around connectivity.
-6. In Azure DevOps, create the `AgentCorePrivatePool` pool and register the
-   Linux agent in it. Create an Azure Resource Manager service connection using
-   workload identity federation; do not put a client secret or PAT in the
-   repository. Set the pipeline's service connection name and the state
-   variables listed below.
-7. In Azure DevOps, set `TFSTATE_RESOURCE_GROUP`,
-   `TFSTATE_STORAGE_ACCOUNT`, and `TFSTATE_CONTAINER` (`tfstate`) as
-   non-secret pipeline variables for both pipelines, or put them in a variable
-   group linked to both. Confirm that `azureServiceConnection` in the root
-   `azure-pipelines.yml` and `AZURE_SERVICE_CONNECTION` in
-   `agentcore/azure-pipelines.yml` match the existing Azure service connection.
-8. Entra SSO is configured for users in this tenant and personal Microsoft
+4. No Azure DevOps agent VM or private agent pool is included. The Terraform
+   state account and Key Vault use private networking, so the Microsoft-hosted
+   main pipeline cannot run Terraform against them. Terraform changes must be
+   applied manually from a workstation connected to the VNet/private endpoints
+   (for example, through an approved VPN). If you have no private network
+   route, arrange a temporary, single-IP allowlist for your own workstation
+   and restore the private settings after the apply; never open these
+   endpoints to all public traffic.
+5. The separate `agentcore/azure-pipelines.yml` pipeline targets
+   `AgentCorePrivatePool`. It is not needed for normal application
+   deployments; do not queue it unless that pool exists and is online.
+6. Entra SSO is configured for users in this tenant and personal Microsoft
    accounts. Microsoft Entra's app audience also permits sign-in attempts from
    other organizations, but the backend rejects tokens outside this tenant
    and the Microsoft consumer tenant. The public client/tenant IDs and
@@ -136,25 +126,22 @@ not upload or commit local state/plan files.
    `https://172.212.180.156`. The configured `PLATFORM_ROOT_EMAIL` receives
    the `root` role at SSO login. If the IP changes, update the Entra
    registration and pipeline values together.
-9. Review `infra/terraform/variables.tf`. Defaults target `centralus`. Confirm
+7. Review `infra/terraform/variables.tf`. Defaults target `centralus`. Confirm
    quota, region/SKU availability, PostgreSQL zone-redundancy support, and
    the estimated monthly cost with your Azure subscription owner.
 
 ## Provision and deploy
 
-1. Every push to `main` runs Terraform first on `AgentCorePrivatePool`.
-   Terraform plans against the shared remote state and automatically applies
-   additions and in-place updates. If the plan includes any deletion or
-   replacement, the main pipeline stops before application deployment; review
-   the plan in that run and authorize those changes through the manual
-   `AgentCore` pipeline. The binary plan is kept only in the agent's temporary
-   directory and removed when the Terraform step exits.
-   Terraform runs on every main push so it can also detect infrastructure
-   drift. The private agent must resolve/reach the private endpoints.
-2. Run the `AgentCore` pipeline manually with
-   `provisionInfrastructure=true` when you explicitly authorize infrastructure
-   changes, including reviewed deletes or replacements. Terraform performs a
-   plan and apply in that manual run.
+1. Every push to `main` runs the application pipeline only. It does not check
+   or apply Terraform because the hosted agent cannot reach the private
+   Terraform state account or Key Vault.
+2. To change infrastructure, sign in with Azure CLI from a workstation that
+   can reach the private endpoints, then run Terraform manually from
+   `agentcore/infra/terraform`. Initialize the backend with the same state
+   account, container, and key used during bootstrap, run `terraform plan`,
+   review it for cost and destructive changes, and then run `terraform apply`.
+   If you temporarily allow your workstation's IP, restrict access to that
+   single IP and restore private-only networking immediately afterward.
    After provisioning, the output `managed_grafana_endpoint` is the Azure
    Managed Grafana URL. Grant the intended Entra users the appropriate
    Grafana role (for example, Grafana Viewer) on the Grafana resource; the
@@ -162,7 +149,7 @@ not upload or commit local state/plan files.
 3. Give the service connection `Azure Kubernetes Service RBAC Cluster
    Admin` on the created AKS cluster. The cluster uses a private API and
    disables local admin accounts.
-4. Connect to the private VNet from the agent or through an approved VPN.
+4. Connect your workstation to the private VNet through an approved VPN.
    Read the reserved address with `terraform output -raw frontend_public_ip`
    and create the staging TLS secret in the `agentcore` namespace. Use this
    IP as the certificate SAN:
@@ -179,18 +166,18 @@ not upload or commit local state/plan files.
 
    Remove `tls.key` and `tls.crt` securely after creating the Kubernetes
    secret. Do not use this certificate for production.
-5. After Terraform succeeds, every push to `main` automatically runs the
-   application pipeline. It builds uniquely tagged Linux images, pushes them
+5. After Terraform succeeds, the next push to `main` runs the application
+   pipeline. It builds uniquely tagged Linux images, pushes them
    to private ACR, updates the Kubernetes deployments to those tags, and waits
    for each rollout. It discovers the Azure Monitor workspace, configures the
    backend to query it with workload identity, and applies the AKS scrape
-   settings. If the workspace has not yet been provisioned, Terraform creates
-   it before the application deployment configures metrics.
+   settings. If the workspace has not been provisioned and configured manually,
+   app metrics remain disabled until a later deployment.
 6. The Graph-RAG and Pinecone Deployments are intentionally opt-in because
    their external Neo4j/Pinecone credentials were not supplied. Add
    `neo4j-password` and `pinecone-api-key` to Key Vault using the Azure
-   Portal's secret-entry UI. From the private agent, create the non-password
-   Neo4j connection settings as a Kubernetes Secret:
+   Portal's secret-entry UI. From a workstation with private AKS access,
+   create the non-password Neo4j connection settings as a Kubernetes Secret:
 
    ```bash
    kubectl create secret generic agentcore-external -n agentcore \
