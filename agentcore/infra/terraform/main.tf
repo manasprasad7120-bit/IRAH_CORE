@@ -205,7 +205,7 @@ resource "azurerm_container_registry" "main" {
   location                      = azurerm_resource_group.main.location
   sku                           = "Premium"
   admin_enabled                 = false
-  public_network_access_enabled = false
+  public_network_access_enabled = true
   tags                          = var.tags
 }
 
@@ -509,6 +509,12 @@ resource "azurerm_kubernetes_cluster" "main" {
     max_pods                    = 50
     os_disk_size_gb             = 128
     temporary_name_for_rotation = "sysrot"
+
+    upgrade_settings {
+      max_surge                     = "10%"
+      drain_timeout_in_minutes      = 0
+      node_soak_duration_in_minutes = 0
+    }
   }
 
   identity {

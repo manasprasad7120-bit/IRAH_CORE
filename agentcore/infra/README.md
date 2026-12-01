@@ -1,9 +1,11 @@
 # AgentCore on Azure
 
-This deployment uses a private AKS API, private ACR/Key Vault/Blob endpoints,
+This deployment uses a private AKS API, a Premium ACR with its public endpoint
+enabled for the hosted Azure DevOps publisher, private Key Vault/Blob endpoints,
 private PostgreSQL Flexible Server, Managed Redis with Entra authentication,
-and AKS Workload Identity. The frontend is exposed through an Azure public
-LoadBalancer for the selected staging setup.
+and AKS Workload Identity. ACR admin credentials are disabled; the pipeline
+authenticates through its Azure service connection. The frontend is exposed
+through an Azure public LoadBalancer for the selected staging setup.
 The LoadBalancer exposes only the frontend on ports 80/443. Nginx serves the
 UI and proxies `/api/`, `/health`, and `/health_check` to the backend's
 internal ClusterIP service; do not expose backend port 7860 publicly.
@@ -140,6 +142,10 @@ not upload or commit local state/plan files.
    `agentcore/infra/terraform`. Initialize the backend with the same state
    account, container, and key used during bootstrap, run `terraform plan`,
    review it for cost and destructive changes, and then run `terraform apply`.
+   If Azure reports `MissingSubscriptionRegistration` for
+   `Microsoft.Monitor`, register the resource provider once with
+   `az provider register --namespace Microsoft.Monitor --subscription "<subscription-id>" --wait`,
+   then rerun the reviewed Terraform apply.
    If you temporarily allow your workstation's IP, restrict access to that
    single IP and restore private-only networking immediately afterward.
    After provisioning, the output `managed_grafana_endpoint` is the Azure

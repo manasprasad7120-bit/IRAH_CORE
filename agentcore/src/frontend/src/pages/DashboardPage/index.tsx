@@ -128,7 +128,7 @@ type HitlSeriesResponse = {
 };
 
 const formatPercentMetric = (value: number | null | undefined): string => {
-  if (value == null || !Number.isFinite(value)) return "0%";
+  if (value == null || !Number.isFinite(value)) return "--";
   return `${value.toFixed(2)}%`;
 };
 
@@ -141,13 +141,13 @@ const sections: SectionConfig[] = [
     headline: "Platform Health & Reliability KPIs",
     description: "Infrastructure uptime, API latency percentiles, error rates, and AKS cluster resource saturation.",
     kpis: [
-      { name: "Platform Uptime %", value: "0%", scope: "global" },
-      { name: "API Latency P95", value: "0ms", scope: "global" },
-      { name: "API Latency P99", value: "0ms", scope: "global" },
-      { name: "Error Rate %", value: "0%", scope: "global" },
-      { name: "Running Pods", value: "0" },
-      { name: "AKS Pod Scaling Events", value: "0" },
-      { name: "CPU/Memory Saturation %", value: "0%", scope: "global" },
+      { name: "Platform Uptime %", value: "--", scope: "global" },
+      { name: "API Latency P95", value: "--", scope: "global" },
+      { name: "API Latency P99", value: "--", scope: "global" },
+      { name: "Error Rate %", value: "--", scope: "global" },
+      { name: "Running Pods", value: "--" },
+      { name: "AKS Pod Scaling Events", value: "--" },
+      { name: "CPU/Memory Saturation %", value: "-- / --", scope: "global" },
       { name: "Total Runs", value: "0" },
       { name: "Total Failed Runs", value: "0" },
       { name: "Execution Failure Rate", value: "0%" },
@@ -339,7 +339,7 @@ const businessSections: SectionConfig[] = [
 ];
 
 const rootSections: SectionConfig[] = [
-
+  sections[0],
   {
     id: "maturity",
     label: "AI Maturity Indicators",
@@ -461,6 +461,14 @@ function ChartSize({
 // --- Chart Block -----------------------------------------------------------
 
 function ChartBlock({ chart, accentColor }: { chart: SectionChart; accentColor: string }) {
+  if (chart.data.length === 0) {
+    return (
+      <div className="flex h-44 items-center justify-center text-sm text-muted-foreground">
+        No telemetry data available.
+      </div>
+    );
+  }
+
   if (chart.type === "area") {
     const xKey = chart.xKey ?? "label";
     const xType = chart.xType ?? "category";
@@ -685,6 +693,7 @@ export default function DashboardAdmin(): JSX.Element {
   const isRootAdmin       = normalizedRole === "root";
   const isSuperAdmin      = normalizedRole === "super_admin";
   const isLeaderExecutive = normalizedRole === "leader_executive";
+  const hasPlatformMetricsAccess = isSuperAdmin || isRootAdmin || isLeaderExecutive;
 
   // ── Region selector (root admin only) ──────────────────────────────────
   const regions = useRegionStore((s) => s.regions);
@@ -732,6 +741,7 @@ export default function DashboardAdmin(): JSX.Element {
   const [businessMaturityKpis, setBusinessMaturityKpis] = useState<SectionKpi[] | null>(null);
   const [rootMaturityKpis, setRootMaturityKpis]     = useState<SectionKpi[] | null>(null);
   const [platformKpis, setPlatformKpis]             = useState<SectionKpi[] | null>(null);
+  const [platformMetricsStatus, setPlatformMetricsStatus] = useState<"loading" | "ready" | "no-data" | "error">("loading");
   const [platformLatencySeries, setPlatformLatencySeries] = useState<Array<{ label: string; ts: number; p95?: number; p99?: number }> | null>(null);
   const [platformErrorSeries, setPlatformErrorSeries]     = useState<Array<{ label: string; ts: number; value?: number }> | null>(null);
   const [platformCpuMemSeries, setPlatformCpuMemSeries]   = useState<Array<{ label: string; ts: number; cpu?: number; memory?: number }> | null>(null);
@@ -754,7 +764,7 @@ export default function DashboardAdmin(): JSX.Element {
   const devCodeKpiFallback:     SectionKpi[] = [{ name: "Avg. Version Count of Agents", value: "0" }];
   const businessMaturityFallback:SectionKpi[]= [{ name: "% Agents with Guardrails", value: "0%" }, { name: "% Agents with RAG", value: "0%" }, { name: "% Agents with HITL", value: "0%" }];
   const rootMaturityFallback:   SectionKpi[] = [{ name: "% Agents with Guardrails", value: "0%" }, { name: "% Agents with RAG", value: "0%" }, { name: "% Agents with HITL", value: "0%" }];
-  const platformKpiFallback:    SectionKpi[] = [{ name: "Platform Uptime %", value: "0%" }, { name: "API Latency P95", value: "0ms" }, { name: "API Latency P99", value: "0ms" }, { name: "Error Rate %", value: "0%" }, { name: "Running Pods", value: "0" }, { name: "AKS Pod Scaling Events", value: "0" }, { name: "CPU/Memory Saturation %", value: "0%" }, { name: "Total Agent Runs", value: "0" }, { name: "Failed Agent Runs", value: "0" }, { name: "Execution Failure Rate", value: "0%" }];
+  const platformKpiFallback:    SectionKpi[] = [{ name: "Platform Uptime %", value: "--" }, { name: "API Latency P95", value: "--" }, { name: "API Latency P99", value: "--" }, { name: "Error Rate %", value: "--" }, { name: "Running Pods", value: "--" }, { name: "AKS Pod Scaling Events", value: "--" }, { name: "CPU/Memory Saturation %", value: "-- / --" }, { name: "Total Agent Runs", value: "0" }, { name: "Failed Agent Runs", value: "0" }, { name: "Execution Failure Rate", value: "0%" }];
   const costKpiFallback:        SectionKpi[] = [{ name: "Total Cost", value: "$0.00" }, { name: "Avg Cost Per Run", value: "$0.00" }];
   const devPerformanceFallback: SectionKpi[] = [{ name: "Avg Agent Latency", value: "0ms" }, { name: "Latency P95", value: "0ms" }, { name: "Latency P99", value: "0ms" }];
   const businessExperienceFallback:SectionKpi[]=[{ name: "Avg Response Time", value: "0ms" }, { name: "Avg Session Duration", value: "0ms" }, { name: "Escalation to Human", value: "0" }, { name: "User Satisfaction Score", value: "0" }];
@@ -765,41 +775,58 @@ export default function DashboardAdmin(): JSX.Element {
   // ── All API calls preserved exactly from original ──────────────────────
   useEffect(() => { if (!isSuperAdmin && !isRootAdmin) return; const orgId = userData?.organization_id || null; const p: any = { ...(regionConfig || {}), params: orgId ? { org_id: orgId } : undefined }; api.get<DashboardSectionApiResponse>("/api/dashboard/sections/environment-lifecycle", p).then((r) => setLifecycleKpis(r.data?.kpis?.map((k) => ({ name: k.label, value: k.unit ? `${k.value}${k.unit}` : `${k.value}` })) ?? lifecycleKpiFallback)).catch(() => setLifecycleKpis(lifecycleKpiFallback)); }, [isSuperAdmin, isRootAdmin, refreshTick, userData?.organization_id, selectedRegionCode]);
   useEffect(() => {
-    if (!isSuperAdmin) return;
+    if (!hasPlatformMetricsAccess) return;
+    setPlatformMetricsStatus("loading");
     const gv = (p: any) => { const r = p?.data?.result; const v = Array.isArray(r) && r.length > 0 ? r[0]?.value?.[1] : null; const n = v != null ? Number(v) : null; return Number.isFinite(n) ? n : null; };
-    const gsv = (sp: any, label: string) => { const s = sp?.series ?? []; const e = s.find((x: any) => x?.label === label); return (e?.prometheus?.data?.result?.[0]?.values ?? []).map((v: any) => Number(v?.[1] ?? 0)).filter((v: any) => Number.isFinite(v)); };
+    const gsv = (sp: any, label: string) => { const s = sp?.series ?? []; const e = s.find((x: any) => x?.label === label); return (e?.prometheus?.data?.result?.[0]?.values ?? []).map((v: any) => v?.[1] == null ? NaN : Number(v[1])).filter((v: any) => Number.isFinite(v)); };
     const latestSeriesValue = (sp: any, label: string) => { const vals = gsv(sp, label); return vals.length ? vals[vals.length - 1] : null; };
     const now = Math.floor(Date.now() / 1000); const start = now - 86400;
     Promise.all([api.get(`/api/metrics-dashboard/query-preset/platform_uptime`), api.get(`/api/metrics-dashboard/query-preset/api_latency_p95`), api.get(`/api/metrics-dashboard/query-preset/api_latency_p99`), api.get(`/api/metrics-dashboard/query-preset/error_rate`), api.get(`/api/metrics-dashboard/query-preset/cpu_saturation`), api.get(`/api/metrics-dashboard/query-preset/memory_saturation`), api.get(`/api/metrics-dashboard/query-preset-range/pod_scaling_activity`, { params: { start, end: now, step: "3600s" } }), api.get(`/api/metrics-dashboard/query-preset-range/cpu_memory_saturation`, { params: { start, end: now, step: "120s" } })])
       .then(([u, p95, p99, er, cpu, mem, sc, cm]) => {
+        const responses = [u, p95, p99, er, cpu, mem, sc, cm];
+        const hasQueryError = responses.some((response: any) =>
+          response?.data?.prometheus?.status === "error" ||
+          response?.data?.series?.some((series: any) => series?.prometheus?.status === "error"),
+        );
+        if (hasQueryError) throw new Error("Azure Monitor Prometheus query failed.");
         const uv = gv(u?.data?.prometheus), p95v = gv(p95?.data?.prometheus), p99v = gv(p99?.data?.prometheus), erv = gv(er?.data?.prometheus);
         const cpuv = gv(cpu?.data?.prometheus) ?? latestSeriesValue(cm?.data, "CPU %");
         const memv = gv(mem?.data?.prometheus) ?? latestSeriesValue(cm?.data, "Memory %");
         const dv = gsv(sc?.data, "Desired Replicas (HPA)"); let se = 0; for (let i = 1; i < dv.length; i++) if (dv[i] !== dv[i-1]) se++;
         const rv = gsv(sc?.data, "Running Pods"); const runningPods = rv.length > 0 ? Math.round(rv[rv.length - 1]) : null;
-        const cpuMemValue = cpuv != null || memv != null ? `${cpuv != null ? formatPercentMetric(cpuv) : "--"} / ${memv != null ? formatPercentMetric(memv) : "--"}` : "0%";
-        const promKpis = [{ name: "Platform Uptime %", value: uv != null ? `${uv.toFixed(2)}%` : "0%" }, { name: "API Latency P95", value: p95v != null ? `${Math.round(p95v)}ms` : "0ms" }, { name: "API Latency P99", value: p99v != null ? `${Math.round(p99v)}ms` : "0ms" }, { name: "Error Rate %", value: erv != null ? `${erv.toFixed(2)}%` : "0%" }, { name: "Running Pods", value: runningPods != null ? `${runningPods}` : "0" }, { name: "AKS Pod Scaling Events", value: `${se}` }, { name: "CPU/Memory Saturation %", value: cpuMemValue }];
+        const cpuMemValue = `${formatPercentMetric(cpuv)} / ${formatPercentMetric(memv)}`;
+        const promKpis = [{ name: "Platform Uptime %", value: uv != null ? `${uv.toFixed(2)}%` : "--" }, { name: "API Latency P95", value: p95v != null ? `${Math.round(p95v)}ms` : "--" }, { name: "API Latency P99", value: p99v != null ? `${Math.round(p99v)}ms` : "--" }, { name: "Error Rate %", value: erv != null ? `${erv.toFixed(2)}%` : "--" }, { name: "Running Pods", value: runningPods != null ? `${runningPods}` : "--" }, { name: "AKS Pod Scaling Events", value: dv.length > 0 ? `${se}` : "--" }, { name: "CPU/Memory Saturation %", value: cpuMemValue }];
         const promNames = new Set(promKpis.map((k) => k.name));
         setPlatformKpis((prev) => {
           const base = prev ?? platformKpiFallback;
           return [...base.filter((k) => !promNames.has(k.name)), ...promKpis];
         });
-      }).catch(() => {});
-  }, [isSuperAdmin, refreshTick]);
+        const hasTelemetry = [uv, p95v, p99v, erv, cpuv, memv, runningPods].some((value) => value != null) || dv.length > 0;
+        setPlatformMetricsStatus(hasTelemetry ? "ready" : "no-data");
+      }).catch(() => {
+        setPlatformMetricsStatus("error");
+        setPlatformLatencySeries([]);
+        setPlatformErrorSeries([]);
+        setPlatformCpuMemSeries([]);
+        const unavailable = platformKpiFallback.slice(0, 7);
+        const unavailableNames = new Set(unavailable.map((k) => k.name));
+        setPlatformKpis((prev) => [...(prev ?? platformKpiFallback).filter((k) => !unavailableNames.has(k.name)), ...unavailable]);
+      });
+  }, [hasPlatformMetricsAccess, refreshTick]);
   useEffect(() => {
-    if (!isSuperAdmin) return;
+    if (!hasPlatformMetricsAccess) return;
     const now = Math.floor(Date.now() / 1000); const start = now - 86400;
     const fmt = (ts: number) => new Date(ts * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
     Promise.all([api.get(`/api/metrics-dashboard/query-preset-range/api_latency_comparison`, { params: { start, end: now, step: "60s" } }), api.get(`/api/metrics-dashboard/query-preset-range/error_rate_trend`, { params: { start, end: now, step: "120s" } }), api.get(`/api/metrics-dashboard/query-preset-range/cpu_memory_saturation`, { params: { start, end: now, step: "120s" } })])
       .then(([lat, er, cm]) => {
-        const lm: Record<number, any> = {}; for (const s of lat?.data?.series ?? []) { const lk = s?.label === "P95" ? "p95" : s?.label === "P99" ? "p99" : null; if (!lk) continue; for (const v of s?.prometheus?.data?.result?.[0]?.values ?? []) { const ts = Number(v?.[0] ?? 0); if (!Number.isFinite(ts)) continue; if (!lm[ts]) lm[ts] = { label: fmt(ts), ts }; const val = Number(v?.[1] ?? 0); if (Number.isFinite(val)) lm[ts][lk] = val; } }
+        const lm: Record<number, any> = {}; for (const s of lat?.data?.series ?? []) { const lk = s?.label === "P95" ? "p95" : s?.label === "P99" ? "p99" : null; if (!lk) continue; for (const v of s?.prometheus?.data?.result?.[0]?.values ?? []) { const ts = Number(v?.[0] ?? 0); if (!Number.isFinite(ts)) continue; const val = v?.[1] == null ? NaN : Number(v[1]); if (!Number.isFinite(val)) continue; if (!lm[ts]) lm[ts] = { label: fmt(ts), ts }; lm[ts][lk] = val; } }
         setPlatformLatencySeries(Object.entries(lm).sort(([a], [b]) => +a - +b).map(([, p]) => p));
         const et = (er?.data?.series ?? []).find((s: any) => s?.label === "Error Rate") ?? er?.data?.series?.[0];
-        setPlatformErrorSeries((et?.prometheus?.data?.result?.[0]?.values ?? []).map((v: any) => { const ts = Number(v?.[0] ?? 0); const val = Number(v?.[1] ?? 0); return Number.isFinite(ts) && Number.isFinite(val) ? { label: fmt(ts), ts, value: val } : null; }).filter(Boolean));
-        const cmm: Record<number, any> = {}; for (const s of cm?.data?.series ?? []) { const lk = s?.label === "CPU %" ? "cpu" : s?.label === "Memory %" ? "memory" : null; if (!lk) continue; for (const v of s?.prometheus?.data?.result?.[0]?.values ?? []) { const ts = Number(v?.[0] ?? 0); if (!Number.isFinite(ts)) continue; if (!cmm[ts]) cmm[ts] = { label: fmt(ts), ts }; const val = Number(v?.[1] ?? 0); if (Number.isFinite(val)) cmm[ts][lk] = val; } }
+        setPlatformErrorSeries((et?.prometheus?.data?.result?.[0]?.values ?? []).map((v: any) => { const ts = Number(v?.[0] ?? 0); const val = v?.[1] == null ? NaN : Number(v[1]); return Number.isFinite(ts) && Number.isFinite(val) ? { label: fmt(ts), ts, value: val } : null; }).filter(Boolean));
+        const cmm: Record<number, any> = {}; for (const s of cm?.data?.series ?? []) { const lk = s?.label === "CPU %" ? "cpu" : s?.label === "Memory %" ? "memory" : null; if (!lk) continue; for (const v of s?.prometheus?.data?.result?.[0]?.values ?? []) { const ts = Number(v?.[0] ?? 0); if (!Number.isFinite(ts)) continue; const val = v?.[1] == null ? NaN : Number(v[1]); if (!Number.isFinite(val)) continue; if (!cmm[ts]) cmm[ts] = { label: fmt(ts), ts }; cmm[ts][lk] = val; } }
         setPlatformCpuMemSeries(Object.entries(cmm).sort(([a], [b]) => +a - +b).map(([, p]) => p));
-      }).catch(() => { setPlatformLatencySeries([]); setPlatformErrorSeries([]); setPlatformCpuMemSeries([]); });
-  }, [isSuperAdmin, refreshTick]);
+      }).catch(() => { setPlatformMetricsStatus("error"); setPlatformLatencySeries([]); setPlatformErrorSeries([]); setPlatformCpuMemSeries([]); });
+  }, [hasPlatformMetricsAccess, refreshTick]);
   useEffect(() => { if (!isDepartmentAdmin) return; api.get<DashboardSectionApiResponse>("/api/dashboard/sections/department-usage").then((r) => setDeptUsageKpis(r.data?.kpis?.map((k) => ({ name: k.label, value: k.unit ? `${k.value}${k.unit}` : `${k.value}` })) ?? deptUsageKpiFallback)).catch(() => setDeptUsageKpis(deptUsageKpiFallback)); }, [isDepartmentAdmin, refreshTick]);
   useEffect(() => { if (!isDepartmentAdmin) return; api.get(`/api/metrics-dashboard/query-preset/avg_response_time`).then((r) => { const res = r?.data?.prometheus?.data?.result; const v = Array.isArray(res) && res.length > 0 ? res[0]?.value?.[1] : null; const n = v != null ? Number(v) : null; if (Number.isFinite(n)) setDeptUsageKpis((prev) => { const next = prev ? [...prev] : [...deptUsageKpiFallback]; const idx = next.findIndex((k) => k.name === "Avg Response Time"); if (idx >= 0) next[idx] = { ...next[idx], value: `${Math.round(n!)}ms` }; else next.push({ name: "Avg Response Time", value: `${Math.round(n!)}ms` }); return next; }); }).catch(() => setDeptUsageKpis((p) => p ?? deptUsageKpiFallback)); }, [isDepartmentAdmin, refreshTick]);
   useEffect(() => { if (!isDepartmentAdmin) return; const now = Math.floor(Date.now() / 1000); api.get(`/api/metrics-dashboard/query-preset-range/response_time_trend`, { params: { start: now - 604800, end: now, step: "3600s" } }).then((r) => setDeptResponseTimeSeries((r?.data?.series?.[0]?.prometheus?.data?.result?.[0]?.values ?? []).map((v: any) => ({ date: new Date(Number(v?.[0] ?? 0) * 1000).toISOString().slice(0, 10), value: Number.isFinite(Number(v?.[1] ?? 0)) ? Number(v[1]) : 0 })))).catch(() => setDeptResponseTimeSeries([])); }, [isDepartmentAdmin, refreshTick]);
@@ -923,8 +950,6 @@ export default function DashboardAdmin(): JSX.Element {
       value: pt.value,
     }));
   };
-  const mkTsSeries = (n: number) => Array.from({ length: n }, (_, i) => { const ts = Math.floor(Date.now() / 1000) - (n - 1 - i) * 3600; return { label: new Date(ts * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }), ts }; });
-
   const aDays = approvalRange === "7d" ? 7 : approvalRange === "30d" ? 30 : 84;
   const hDays = hitlRange === "7d" ? 7 : hitlRange === "30d" ? 30 : 84;
 
@@ -933,9 +958,9 @@ export default function DashboardAdmin(): JSX.Element {
   const hitlResponseChartData   = useMemo(() => mkDateSeries(hitlResponseSeries, hDays), [hitlResponseSeries, hDays]);
   const deptRtChartData         = useMemo(() => mkDateSeries(deptResponseTimeSeries, 7), [deptResponseTimeSeries]);
   const bizRtChartData          = useMemo(() => mkDateSeries(businessResponseTimeSeries, 7), [businessResponseTimeSeries]);
-  const platLatencyData  = useMemo(() => platformLatencySeries?.length ? platformLatencySeries : mkTsSeries(8).map((p) => ({ ...p, p95: 0, p99: 0 })), [platformLatencySeries]);
-  const platErrorData    = useMemo(() => platformErrorSeries?.length ? platformErrorSeries : mkTsSeries(8).map((p) => ({ ...p, value: 0 })), [platformErrorSeries]);
-  const platCpuMemData   = useMemo(() => platformCpuMemSeries?.length ? platformCpuMemSeries : mkTsSeries(8).map((p) => ({ ...p, cpu: 0, memory: 0 })), [platformCpuMemSeries]);
+  const platLatencyData  = useMemo(() => platformLatencySeries ?? [], [platformLatencySeries]);
+  const platErrorData    = useMemo(() => platformErrorSeries ?? [], [platformErrorSeries]);
+  const platCpuMemData   = useMemo(() => platformCpuMemSeries ?? [], [platformCpuMemSeries]);
   const cDays = costRange === "90d" ? 90 : 30;
   const costTrendChartData = useMemo(() => mkDateSeries(costTrendSeries, cDays), [costTrendSeries, cDays]);
   const cP95Days = costP95Range === "90d" ? 90 : 30;
@@ -957,7 +982,7 @@ export default function DashboardAdmin(): JSX.Element {
 
     if (isSuperAdmin && section.id === "lifecycle") kpis = lifecycleKpis ?? lifecycleKpiFallback;
     if (isSuperAdmin && section.id === "governance") applyOverride(governanceKpis);
-    if (isSuperAdmin && section.id === "platform") applyOverride(platformKpis);
+    if (hasPlatformMetricsAccess && section.id === "platform") applyOverride(platformKpis);
     if (isSuperAdmin && section.id === "cost") applyOverride(costKpis);
     if (isDepartmentAdmin && section.id === "usage") applyOverride(deptUsageKpis);
     if (isDepartmentAdmin && section.id === "approval") applyOverride(deptApprovalKpis);
@@ -1054,7 +1079,7 @@ export default function DashboardAdmin(): JSX.Element {
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                 </span>
-                Live
+                Auto-refresh: 15s
               </span>
 
               {/* Region selector — root admin only */}
@@ -1110,6 +1135,16 @@ export default function DashboardAdmin(): JSX.Element {
           <div className="absolute bottom-0 left-0 h-80 w-80 rounded-full dark:bg-amber-500/10 blur-[130px]" />
         </div>
         <div className="relative mx-auto flex max-w-[1500px] flex-col gap-12">
+          {hasPlatformMetricsAccess && platformMetricsStatus === "no-data" && (
+            <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+              No Azure Monitor Prometheus samples are available yet.
+            </div>
+          )}
+          {hasPlatformMetricsAccess && platformMetricsStatus === "error" && (
+            <div role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200">
+              Platform telemetry could not be loaded. Check the backend connection and Azure Monitor Prometheus access.
+            </div>
+          )}
           {(() => {
             const resolved = sectionsToRender.map((section) => ({
               section,
