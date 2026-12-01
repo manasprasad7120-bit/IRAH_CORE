@@ -36,7 +36,7 @@ spec:
             - name: GRAPH_RAG_SERVICE_KEY_VAULT_API_KEY_SECRET_NAME
               value: graph-rag-service-api-key
             - name: GRAPH_RAG_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME
-              value: database-url-graph-rag-service
+              value: database-url-agentcore
             - name: GRAPH_RAG_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME
               value: graph-rag-service-encryption-key
             - name: GRAPH_RAG_SERVICE_KEY_VAULT_NEO4J_PASSWORD_SECRET_NAME
@@ -122,7 +122,7 @@ spec:
             - name: PINECONE_SERVICE_KEY_VAULT_API_KEY_SECRET_NAME
               value: pinecone-service-api-key
             - name: PINECONE_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME
-              value: database-url-pinecone-service
+              value: database-url-agentcore
             - name: PINECONE_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME
               value: pinecone-service-encryption-key
             - name: PINECONE_SERVICE_KEY_VAULT_PINECONE_API_KEY_SECRET_NAME

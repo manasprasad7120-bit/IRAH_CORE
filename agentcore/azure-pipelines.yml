@@ -12,10 +12,7 @@ parameters:
     type: boolean
     default: false
 
-trigger:
-  branches:
-    include:
-      - main
+trigger: none
 
 pr: none
 

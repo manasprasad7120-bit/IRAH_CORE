@@ -1,39 +1,151 @@
-# Docker
-# Build and push an image to Azure Container Registry
-# https://docs.microsoft.com/azure/devops/pipelines/languages/docker
-
 trigger:
-- main
+  branches:
+    include:
+      - main
 
-resources:
-- repo: self
+pr: none
 
 variables:
-  # Container registry service connection established during pipeline creation
   dockerRegistryServiceConnection: '7ebb2efe-3ebd-463b-ae40-54fe73eeb4c4'
-  imageRepository: 'manasprasadbitirahcore'
   containerRegistry: 'agentcoretg1qt.azurecr.io'
-  dockerfilePath: '$(Build.SourcesDirectory)/agentcore/src/backend/Dockerfile'
-  tag: '$(Build.BuildId)'
+  azureServiceConnection: 'AgentCore-Azure'
+  aksResourceGroup: 'agentcore-tg1qt-rg'
+  aksClusterName: 'agentcore-tg1qt-aks'
+  frontendPublicIp: '172.212.180.156'
 
-  # Agent VM image name
-  vmImageName: 'ubuntu-latest'
+  entraClientId: 'eda0667e-2dc9-4876-8153-970eadcf6a92'
+  entraTenantId: '46bca45a-a620-4d48-af3d-f65ead1e29df'
+  msalAuthority: 'https://login.microsoftonline.com/common'
+  msalRedirectUri: 'https://172.212.180.156/agents'
+  msalPostLogoutRedirectUri: 'https://172.212.180.156'
 
 stages:
-- stage: Build
-  displayName: Build and push stage
-  jobs:
-  - job: Build
-    displayName: Build
-    pool:
-      vmImage: $(vmImageName)
-    steps:
-    - task: Docker@2
-      displayName: Build and push an image to container registry
-      inputs:
-        command: buildAndPush
-        repository: $(imageRepository)
-        dockerfile: $(dockerfilePath)
-        containerRegistry: $(dockerRegistryServiceConnection)
-        tags: |
-          $(tag)
+  - stage: BuildDeploy
+    displayName: Build, push, and deploy services
+    jobs:
+      - job: BuildDeploy
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+
+          - task: Docker@2
+            displayName: Authenticate to ACR
+            inputs:
+              command: login
+              containerRegistry: $(dockerRegistryServiceConnection)
+
+          - bash: |
+              set -euo pipefail
+
+              build_and_push() {
+                local repository="$1"
+                local context="$2"
+                docker build \
+                  --file "$context/Dockerfile" \
+                  --tag "$ACR_SERVER/$repository:$IMAGE_TAG" \
+                  "$context"
+                docker push "$ACR_SERVER/$repository:$IMAGE_TAG"
+              }
+
+              build_and_push agentcore-backend "$BUILD_SOURCESDIRECTORY/agentcore/src/backend"
+
+              docker build \
+                --file "$BUILD_SOURCESDIRECTORY/agentcore/src/frontend/Dockerfile" \
+                --build-arg "AZURE_CLIENT_ID=$ENTRA_CLIENT_ID" \
+                --build-arg "AZURE_TENANT_ID=$ENTRA_TENANT_ID" \
+                --build-arg "MSAL_AUTHORITY=$MSAL_AUTHORITY" \
+                --build-arg "MSAL_REDIRECT_URI=$MSAL_REDIRECT_URI" \
+                --build-arg "MSAL_POST_LOGOUT_REDIRECT_URI=$MSAL_POST_LOGOUT_REDIRECT_URI" \
+                --tag "$ACR_SERVER/agentcore-frontend:$IMAGE_TAG" \
+                "$BUILD_SOURCESDIRECTORY/agentcore/src/frontend"
+              docker push "$ACR_SERVER/agentcore-frontend:$IMAGE_TAG"
+
+              build_and_push agentcore-model-service "$BUILD_SOURCESDIRECTORY/agentcore/src/services/model-service"
+              build_and_push agentcore-mcp-service "$BUILD_SOURCESDIRECTORY/agentcore/src/services/mcp-service"
+              build_and_push agentcore-guardrails-service "$BUILD_SOURCESDIRECTORY/agentcore/src/services/guardrails-service"
+              build_and_push agentcore-region-gateway "$BUILD_SOURCESDIRECTORY/agentcore/src/services/region-gateway"
+              build_and_push agentcore-graph-rag-service "$BUILD_SOURCESDIRECTORY/agentcore/src/services/graph-rag-service"
+              build_and_push agentcore-pinecone-service "$BUILD_SOURCESDIRECTORY/agentcore/src/services/pinecone-service"
+
+              mkdir -p "$MANIFEST_DIR"
+              for manifest in backend.yaml frontend.yaml services.yaml; do
+                sed \
+                  -e "s|REPLACE_WITH_ACR|$ACR_SERVER|g" \
+                  -e "s|REPLACE_WITH_PUBLIC_IP|$FRONTEND_PUBLIC_IP|g" \
+                  -e "s|REPLACE_WITH_AZURE_RESOURCE_GROUP|$AKS_RESOURCE_GROUP|g" \
+                  -e "s|:latest|:$IMAGE_TAG|g" \
+                  "$K8S_DIR/$manifest" > "$MANIFEST_DIR/$manifest"
+              done
+
+              docker logout "$ACR_SERVER"
+            displayName: Build and push all service images
+            env:
+              ACR_SERVER: $(containerRegistry)
+              IMAGE_TAG: $(Build.BuildId)
+              K8S_DIR: $(Build.SourcesDirectory)/agentcore/infra/k8s/base
+              MANIFEST_DIR: $(Agent.TempDirectory)/agentcore-k8s
+              AKS_RESOURCE_GROUP: $(aksResourceGroup)
+              FRONTEND_PUBLIC_IP: $(frontendPublicIp)
+              ENTRA_CLIENT_ID: $(entraClientId)
+              ENTRA_TENANT_ID: $(entraTenantId)
+              MSAL_AUTHORITY: $(msalAuthority)
+              MSAL_REDIRECT_URI: $(msalRedirectUri)
+              MSAL_POST_LOGOUT_REDIRECT_URI: $(msalPostLogoutRedirectUri)
+
+          - task: AzureCLI@2
+            displayName: Apply manifests and wait for core rollouts
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: $(Agent.TempDirectory)/agentcore-k8s
+              inlineScript: |
+                set -euo pipefail
+
+                command="$(cat <<EOF
+                set -euo pipefail
+                kubectl apply -f backend.yaml -f frontend.yaml -f services.yaml
+                kubectl rollout status deployment/agentcore-backend -n agentcore --timeout=10m
+                kubectl rollout status deployment/agentcore-frontend -n agentcore --timeout=10m
+                kubectl rollout status deployment/model-service -n agentcore --timeout=10m
+                kubectl rollout status deployment/mcp-service -n agentcore --timeout=10m
+                kubectl rollout status deployment/guardrails-service -n agentcore --timeout=10m
+                kubectl rollout status deployment/region-gateway -n agentcore --timeout=10m
+                EOF
+                )"
+
+                az aks command invoke \
+                  --resource-group "$AKS_RESOURCE_GROUP" \
+                  --name "$AKS_CLUSTER_NAME" \
+                  --command "$command" \
+                  --file backend.yaml \
+                  --file frontend.yaml \
+                  --file services.yaml
+
+                optional_command="$(cat <<EOF
+                set -euo pipefail
+                graph_rag_deployment="$(kubectl get deployment/graph-rag-service -n agentcore --ignore-not-found -o name)"
+                if [[ -n "$graph_rag_deployment" ]]; then
+                  kubectl set image deployment/graph-rag-service graph-rag-service=$ACR_SERVER/agentcore-graph-rag-service:$IMAGE_TAG -n agentcore
+                  kubectl set env deployment/graph-rag-service GRAPH_RAG_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME=database-url-agentcore -n agentcore
+                  kubectl rollout status deployment/graph-rag-service -n agentcore --timeout=10m
+                fi
+                pinecone_deployment="$(kubectl get deployment/pinecone-service -n agentcore --ignore-not-found -o name)"
+                if [[ -n "$pinecone_deployment" ]]; then
+                  kubectl set image deployment/pinecone-service pinecone-service=$ACR_SERVER/agentcore-pinecone-service:$IMAGE_TAG -n agentcore
+                  kubectl set env deployment/pinecone-service PINECONE_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME=database-url-agentcore -n agentcore
+                  kubectl rollout status deployment/pinecone-service -n agentcore --timeout=10m
+                fi
+                EOF
+                )"
+
+                az aks command invoke \
+                  --resource-group "$AKS_RESOURCE_GROUP" \
+                  --name "$AKS_CLUSTER_NAME" \
+                  --command "$optional_command"
+            env:
+              AKS_RESOURCE_GROUP: $(aksResourceGroup)
+              AKS_CLUSTER_NAME: $(aksClusterName)
+              ACR_SERVER: $(containerRegistry)
+              IMAGE_TAG: $(Build.BuildId)

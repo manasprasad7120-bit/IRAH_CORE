@@ -110,7 +110,7 @@ spec:
             - name: MCP_SERVICE_KEY_VAULT_API_KEY_SECRET_NAME
               value: mcp-service-api-key
             - name: MCP_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME
-              value: database-url-mcp-service
+              value: database-url-agentcore
             - name: MCP_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME
               value: mcp-service-encryption-key
           readinessProbe:
@@ -184,7 +184,7 @@ spec:
             - name: GUARDRAILS_SERVICE_KEY_VAULT_API_KEY_SECRET_NAME
               value: guardrails-service-api-key
             - name: GUARDRAILS_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME
-              value: database-url-guardrails-service
+              value: database-url-agentcore
             - name: GUARDRAILS_SERVICE_KEY_VAULT_ENCRYPTION_KEY_SECRET_NAME
               value: guardrails-service-encryption-key
           readinessProbe:
