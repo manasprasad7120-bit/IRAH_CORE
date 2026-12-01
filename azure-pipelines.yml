@@ -41,11 +41,14 @@ stages:
               build_and_push() {
                 local repository="$1"
                 local context="$2"
+                local image="$ACR_SERVER/$repository:$IMAGE_TAG"
                 docker build \
                   --file "$context/Dockerfile" \
-                  --tag "$ACR_SERVER/$repository:$IMAGE_TAG" \
+                  --tag "$image" \
                   "$context"
-                docker push "$ACR_SERVER/$repository:$IMAGE_TAG"
+                docker push "$image"
+                docker image rm "$image"
+                docker builder prune --all --force
               }
 
               build_and_push agentcore-backend "$BUILD_SOURCESDIRECTORY/agentcore/src/backend"
@@ -60,6 +63,8 @@ stages:
                 --tag "$ACR_SERVER/agentcore-frontend:$IMAGE_TAG" \
                 "$BUILD_SOURCESDIRECTORY/agentcore/src/frontend"
               docker push "$ACR_SERVER/agentcore-frontend:$IMAGE_TAG"
+              docker image rm "$ACR_SERVER/agentcore-frontend:$IMAGE_TAG"
+              docker builder prune --all --force
 
               build_and_push agentcore-model-service "$BUILD_SOURCESDIRECTORY/agentcore/src/services/model-service"
               build_and_push agentcore-mcp-service "$BUILD_SOURCESDIRECTORY/agentcore/src/services/mcp-service"
