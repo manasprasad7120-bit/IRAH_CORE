@@ -108,7 +108,7 @@ stages:
               inlineScript: |
                 set -euo pipefail
 
-                command="$(cat <<EOF
+                command="$(cat <<'EOF'
                 set -euo pipefail
                 kubectl apply -f backend.yaml -f frontend.yaml -f services.yaml
                 kubectl rollout status deployment/agentcore-backend -n agentcore --timeout=10m
@@ -128,22 +128,24 @@ stages:
                   --file frontend.yaml \
                   --file services.yaml
 
-                optional_command="$(cat <<EOF
+                optional_command="$(cat <<'EOF'
                 set -euo pipefail
                 graph_rag_deployment="$(kubectl get deployment/graph-rag-service -n agentcore --ignore-not-found -o name)"
                 if [[ -n "$graph_rag_deployment" ]]; then
-                  kubectl set image deployment/graph-rag-service graph-rag-service=$ACR_SERVER/agentcore-graph-rag-service:$IMAGE_TAG -n agentcore
+                  kubectl set image deployment/graph-rag-service graph-rag-service=__ACR_SERVER__/agentcore-graph-rag-service:__IMAGE_TAG__ -n agentcore
                   kubectl set env deployment/graph-rag-service GRAPH_RAG_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME=database-url-agentcore -n agentcore
                   kubectl rollout status deployment/graph-rag-service -n agentcore --timeout=10m
                 fi
                 pinecone_deployment="$(kubectl get deployment/pinecone-service -n agentcore --ignore-not-found -o name)"
                 if [[ -n "$pinecone_deployment" ]]; then
-                  kubectl set image deployment/pinecone-service pinecone-service=$ACR_SERVER/agentcore-pinecone-service:$IMAGE_TAG -n agentcore
+                  kubectl set image deployment/pinecone-service pinecone-service=__ACR_SERVER__/agentcore-pinecone-service:__IMAGE_TAG__ -n agentcore
                   kubectl set env deployment/pinecone-service PINECONE_SERVICE_KEY_VAULT_DATABASE_URL_SECRET_NAME=database-url-agentcore -n agentcore
                   kubectl rollout status deployment/pinecone-service -n agentcore --timeout=10m
                 fi
                 EOF
                 )"
+                optional_command="${optional_command//__ACR_SERVER__/$ACR_SERVER}"
+                optional_command="${optional_command//__IMAGE_TAG__/$IMAGE_TAG}"
 
                 az aks command invoke \
                   --resource-group "$AKS_RESOURCE_GROUP" \
