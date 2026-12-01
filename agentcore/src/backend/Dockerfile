@@ -7,6 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH" \
     UV_HTTP_TIMEOUT=60 \
     UV_HTTP_RETRIES=8 \
+    UV_CONCURRENT_DOWNLOADS=4 \
     CONFIG_DIR=/tmp/agentcore
 
 WORKDIR /app

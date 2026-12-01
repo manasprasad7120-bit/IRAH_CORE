@@ -17,9 +17,12 @@ locals {
     storage  = "privatelink.blob.core.windows.net"
   }
   password = random_password.postgres.result
+  # Keep the existing per-service secret names while all services use the
+  # shared database. The old logical databases remain provisioned for now.
+  agentcore_db_url = "postgresql+psycopg://agentcoreadmin:${local.password}@${azurerm_postgresql_flexible_server.main.fqdn}:5432/agentcore?sslmode=require"
   db_urls = {
     for db in local.database_names :
-    db => "postgresql+psycopg://agentcoreadmin:${local.password}@${azurerm_postgresql_flexible_server.main.fqdn}:5432/${db}?sslmode=require"
+    db => local.agentcore_db_url
   }
   api_secret_values = {
     "agentcore-secret-key"              = random_password.app_secrets["agentcore-secret-key"].result
