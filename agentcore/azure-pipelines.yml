@@ -96,23 +96,21 @@ stages:
                   --resource-type Microsoft.Monitor/accounts \
                   --query "[?tags.application=='agentcore'].id | [0]" \
                   --output tsv)"
-                PROMETHEUS_URL="http://localhost:9090"
-                METRICS_ENABLED=false
-                if [[ -n "$PROMETHEUS_RESOURCE_ID" ]]; then
-                  PROMETHEUS_URL="$(az resource show \
-                    --ids "$PROMETHEUS_RESOURCE_ID" \
-                    --api-version 2023-04-03 \
-                    --query properties.metrics.prometheusQueryEndpoint \
-                    --output tsv)"
-                  if [[ -z "$PROMETHEUS_URL" || "$PROMETHEUS_URL" == "None" ]]; then
-                    echo "Azure Monitor workspace has no Prometheus query endpoint." >&2
-                    exit 1
-                  fi
-                  PROMETHEUS_URL="${PROMETHEUS_URL%/}"
-                  METRICS_ENABLED=true
-                else
-                  echo "No AgentCore Azure Monitor workspace found; deploying with app metrics disabled."
+                if [[ -z "$PROMETHEUS_RESOURCE_ID" || "$PROMETHEUS_RESOURCE_ID" == "None" ]]; then
+                  echo "AgentCore Azure Monitor workspace not found in resource group '$RG_NAME'. Apply the Terraform infrastructure before deploying the application." >&2
+                  exit 1
                 fi
+                PROMETHEUS_URL="$(az resource show \
+                  --ids "$PROMETHEUS_RESOURCE_ID" \
+                  --api-version 2023-04-03 \
+                  --query properties.metrics.prometheusQueryEndpoint \
+                  --output tsv)"
+                if [[ -z "$PROMETHEUS_URL" || "$PROMETHEUS_URL" == "None" ]]; then
+                  echo "Azure Monitor workspace has no Prometheus query endpoint." >&2
+                  exit 1
+                fi
+                PROMETHEUS_URL="${PROMETHEUS_URL%/}"
+                METRICS_ENABLED=true
 
                 az acr login --name "$ACR_NAME"
                 build_and_push() {

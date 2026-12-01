@@ -1,0 +1,12 @@
+SYNTHETIC DEMO FILE - NOT A REAL INSURANCE DOCUMENT
+Case reference: DEMO-1001
+Document type: Product Disclosure Summary
+
+Section: Illustrative cover and costs
+Product label: Example Term Cover
+Illustrated cover amount: INR 25,00,000
+Illustrated annual premium: INR 15,000
+Disclosure status: Draft materials for process review only
+
+This fictional text is provided only to test document intake and evidence
+comparison. It is not a quote, offer, application, or policy.

@@ -1,0 +1,48 @@
+CLIENT PRESENTATION STORYLINE
+IRAH Insurance Evidence Review - From document intake to a human-owned next step
+
+THE OPENING (20 seconds)
+"A review team receives an application pack and needs to check whether the
+expected evidence is present and whether key figures agree across documents.
+Today, we'll show how IRAH can perform that first-pass comparison, show exactly
+what it observed, and route exceptions to a human without making an insurance
+decision."
+
+THE SCENARIO
+Use the fictional DEMO-1001 case. The supplied demo checklist calls for an
+application, product disclosure, suitability assessment record, and signed
+acknowledgement record. The uploaded application and disclosure show the same
+cover amount, but different annual premium figures. The assessment and
+acknowledgement records are not included.
+
+LIVE WALKTHROUGH
+1. Upload the three DEMO-1001 text files together in one Playground message.
+2. Point out that the report identifies the case reference from document text,
+   lists the files it could read, and maps findings back to the supplied
+   checklist.
+3. Show the exact comparison: INR 12,000 per year in the application versus
+   INR 15,000 per year in the disclosure. The agent should describe this as an
+   observed difference and ask for confirmation, not guess which value is
+   correct.
+4. Show the two missing checklist records and the evidence-based follow-up.
+5. Because the case contains exceptions, the workflow pauses at Human Approval.
+   Select "Request Supporting Evidence" to demonstrate a controlled handoff.
+6. The final chat response is a readable review report, not raw JSON. It records
+   findings and limitations; it does not approve or reject a policy.
+
+SHOW THE NO-INTERRUPT PATH
+Upload DEMO-1002-complete-consistent-evidence.txt. If all listed records are
+present, values agree, and no uncertainty is detected, the agent should return
+its report without opening the Human Approval checkpoint.
+
+THE CLOSE (15 seconds)
+"The value is faster evidence triage, traceable observations, and a consistent
+review handoff. The system does not decide suitability, eligibility,
+underwriting, sale, or issuance. Human reviewers retain decision authority."
+
+PRESENTER GUARDRAILS
+- All names, products, amounts, and checklists are fictional.
+- Do not describe the workflow as approved by or integrated with any insurer.
+- Do not call an exception a violation or a policy decision.
+- If an upload is unreadable, demonstrate the recovery by re-uploading or
+  pasting the synthetic text; do not pretend the file was reviewed.

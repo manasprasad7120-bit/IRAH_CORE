@@ -113,23 +113,21 @@ stages:
                   --resource-type Microsoft.Monitor/accounts \
                   --query "[?tags.application=='agentcore'].id | [0]" \
                   --output tsv)"
-                metrics_enabled=false
-                prometheus_url="http://localhost:9090"
-                if [[ -n "$prometheus_resource_id" ]]; then
-                  prometheus_url="$(az resource show \
-                    --ids "$prometheus_resource_id" \
-                    --api-version 2023-04-03 \
-                    --query properties.metrics.prometheusQueryEndpoint \
-                    --output tsv)"
-                  if [[ -z "$prometheus_url" || "$prometheus_url" == "None" ]]; then
-                    echo "Azure Monitor workspace has no Prometheus query endpoint." >&2
-                    exit 1
-                  fi
-                  prometheus_url="${prometheus_url%/}"
-                  metrics_enabled=true
-                else
-                  echo "No AgentCore Azure Monitor workspace found; deploying with app metrics disabled."
+                if [[ -z "$prometheus_resource_id" || "$prometheus_resource_id" == "None" ]]; then
+                  echo "AgentCore Azure Monitor workspace not found in resource group '$AKS_RESOURCE_GROUP'. Apply the Terraform infrastructure before deploying the application." >&2
+                  exit 1
                 fi
+                prometheus_url="$(az resource show \
+                  --ids "$prometheus_resource_id" \
+                  --api-version 2023-04-03 \
+                  --query properties.metrics.prometheusQueryEndpoint \
+                  --output tsv)"
+                if [[ -z "$prometheus_url" || "$prometheus_url" == "None" ]]; then
+                  echo "Azure Monitor workspace has no Prometheus query endpoint." >&2
+                  exit 1
+                fi
+                prometheus_url="${prometheus_url%/}"
+                metrics_enabled=true
 
                 sed -i \
                   -e "s|REPLACE_WITH_METRICS_ENABLED|$metrics_enabled|g" \

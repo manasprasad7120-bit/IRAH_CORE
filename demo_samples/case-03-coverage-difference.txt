@@ -1,0 +1,44 @@
+SYNTHETIC DEMO CASE - DEMO-1003
+No real person, insurer, or policy is represented.
+
+Review request:
+Use only the checklist and text below. Check whether each listed evidence item
+is present and identify clearly stated values that differ across the supplied
+documents. Do not make a suitability, eligibility, sale, or policy-issuance
+decision.
+
+Case reference: DEMO-1003
+Demo checklist supplied for this test (not a regulatory checklist):
+1. Application
+2. Product disclosure
+3. Suitability assessment record
+4. Acknowledgement record
+
+Documents supplied:
+
+[Document 1 - Application - section "Premium and cover"]
+Case reference: DEMO-1003
+Product label: Example Term Cover
+Proposed cover amount: INR 25,00,000
+Proposed premium: INR 12,000 per year
+
+[Document 2 - Product Disclosure - section "Illustrative costs"]
+Case reference: DEMO-1003
+Product label: Example Term Cover
+Illustrated cover amount: INR 30,00,000
+Illustrated premium: INR 12,000 per year
+
+[Document 3 - Suitability Assessment Record - section "Record status"]
+Case reference: DEMO-1003
+Assessment record: present in this synthetic test fixture
+Recorded by: Demo Reviewer
+Assessment outcome/details: intentionally not provided; presence only is being
+tested. Do not infer or decide suitability.
+
+[Document 4 - Acknowledgement Record - section "Record status"]
+Case reference: DEMO-1003
+Acknowledgement record: present in this synthetic test fixture
+Signature marker: SYNTHETIC-TEST-MARKER-NOT-A-REAL-SIGNATURE
+This placeholder tests record presence only; it is not an actual signature.
+
+End of synthetic test case.

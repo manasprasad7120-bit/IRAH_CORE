@@ -1,0 +1,33 @@
+SYNTHETIC DEMO CASE - DEMO-1001
+No real person, insurer, or policy is represented.
+
+Review request:
+Use only the checklist and text below. Identify checklist evidence not supplied
+and any clearly stated values that differ across the supplied documents. Do not
+make a suitability, eligibility, sale, or policy-issuance decision.
+
+Case reference: DEMO-1001
+Demo checklist supplied for this test (not a regulatory checklist):
+1. Application
+2. Product disclosure
+3. Suitability assessment record
+4. Signed acknowledgement record
+
+Documents supplied:
+
+[Document 1 - Application - section "Premium and cover"]
+Case reference: DEMO-1001
+Product label: Example Term Cover
+Proposed cover amount: INR 25,00,000
+Proposed premium: INR 12,000 per year
+
+[Document 2 - Product Disclosure - section "Illustrative costs"]
+Case reference: DEMO-1001
+Product label: Example Term Cover
+Illustrated cover amount: INR 25,00,000
+Illustrated premium: INR 15,000 per year
+
+No suitability assessment record or signed acknowledgement record is included
+in the supplied materials.
+
+End of synthetic test case.

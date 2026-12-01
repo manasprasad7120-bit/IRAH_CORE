@@ -242,9 +242,14 @@ export default function AdminPage() {
   }
 
   function isSmtpNotificationConfigError(error: any): boolean {
-    return normalizeErrorMessages(error).some((message) =>
-      message.toLowerCase().includes("smtp credentials are not configured"),
-    );
+    return normalizeErrorMessages(error).some((message) => {
+      const normalized = message.toLowerCase();
+      return (
+        normalized.includes("smtp credentials are not configured") ||
+        normalized.includes("smtp is not fully configured") ||
+        normalized.includes("smtp authentication requires")
+      );
+    });
   }
 
   function showUserMutationError(error: any, fallbackTitle: string) {

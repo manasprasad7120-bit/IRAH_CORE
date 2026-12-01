@@ -163,14 +163,22 @@ def _format_notification_email_status(
     sent: bool,
     detail: str | None = None,
 ) -> None:
-    response.headers["X-MiCore-Notification-Email-Status"] = "sent" if sent else "not_sent"
+    response.headers["X-AgentCore-Notification-Email-Status"] = "sent" if sent else "not_sent"
     if sent:
         return
-    response.headers["X-MiCore-Warning-Title"] = "Email not sent"
-    response.headers["X-MiCore-Warning"] = (
-        detail
-        or "Notification email could not be sent."
+    warning = detail or "Notification email could not be sent."
+    is_smtp_configuration_error = any(
+        message in warning.lower()
+        for message in (
+            "smtp is not fully configured",
+            "smtp authentication requires",
+            "smtp credentials are not configured",
+        )
     )
+    response.headers["X-AgentCore-Warning-Title"] = (
+        "SMTP is not configured" if is_smtp_configuration_error else "Email not sent"
+    )
+    response.headers["X-AgentCore-Warning"] = warning
 
 
 def _notification_recipient_for_user(target_user: User) -> str | None:

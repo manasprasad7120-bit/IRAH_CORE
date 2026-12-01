@@ -171,8 +171,9 @@ not upload or commit local state/plan files.
    to private ACR, updates the Kubernetes deployments to those tags, and waits
    for each rollout. It discovers the Azure Monitor workspace, configures the
    backend to query it with workload identity, and applies the AKS scrape
-   settings. If the workspace has not been provisioned and configured manually,
-   app metrics remain disabled until a later deployment.
+   settings. The pipeline stops before deployment if it cannot find the
+   workspace or its Prometheus query endpoint; the application dashboard
+   depends on those metrics.
 6. The Graph-RAG and Pinecone Deployments are intentionally opt-in because
    their external Neo4j/Pinecone credentials were not supplied. Add
    `neo4j-password` and `pinecone-api-key` to Key Vault using the Azure
@@ -195,10 +196,12 @@ not upload or commit local state/plan files.
 
 ## System email (SMTP)
 
-Password-reset and user-notification emails use authenticated SMTP. Create the
-Kubernetes Secret `agentcore-smtp` in namespace `agentcore` through an approved
-secure workflow; do not commit credentials or put them in pipeline YAML. The
-backend reads these keys from that Secret:
+Password-reset and user-notification emails, including the notification sent
+when an administrator adds a user, use authenticated SMTP. Microsoft Graph
+permissions used by Outlook tools do not configure these system emails. Create
+the Kubernetes Secret `agentcore-smtp` in namespace `agentcore` through an
+approved secure workflow; do not commit credentials or put them in pipeline
+YAML. The backend reads these keys from that Secret:
 
 - Required: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
   `SMTP_FROM_EMAIL`
@@ -213,6 +216,39 @@ new environment values are loaded:
 kubectl rollout restart deployment/agentcore-backend -n agentcore
 kubectl rollout status deployment/agentcore-backend -n agentcore
 ```
+
+If SMTP is absent or invalid, user creation still succeeds but the API reports
+that the notification was not sent. Check the Admin UI warning and backend logs
+for the SMTP error; the email is an account-created notification, not a
+password-setting link.
+
+## Dashboard metrics
+
+The dashboard refreshes its queries every 15 seconds. Azure Monitor's scrape
+and ingestion intervals add delay, so this is near-real-time rather than
+instantaneous. Platform metrics need the Terraform-provisioned Azure Monitor
+workspace and the AKS metrics add-on; application request/run metrics appear
+only after the corresponding requests or agent runs occur. A displayed zero
+can also mean a query returned no data, not necessarily that the real value is
+zero.
+
+After deployment, check the backend's non-secret metrics configuration and
+local scrape endpoint:
+
+```bash
+kubectl exec -n agentcore deployment/agentcore-backend -- printenv \
+  AGENTCORE_METRICS_ENABLED PROMETHEUS_URL
+kubectl exec -n agentcore deployment/agentcore-backend -- python -c \
+  "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:7860/metrics').status)"
+kubectl get configmap ama-metrics-settings-configmap -n kube-system -o yaml
+```
+
+`AGENTCORE_METRICS_ENABLED` must be `true`, the Prometheus URL must be the
+Azure Monitor workspace query endpoint (not localhost), and `/metrics` should
+return HTTP 200. If those checks pass but values remain zero, confirm the
+workload identity has `Monitoring Data Reader` on the workspace and that at
+least one matching request or agent run has occurred; then inspect the
+workspace in Azure Managed Grafana/Prometheus for the queried series.
 
 ## Domain/TLS cutover
 

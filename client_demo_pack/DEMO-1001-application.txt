@@ -1,0 +1,12 @@
+SYNTHETIC DEMO FILE - NOT A REAL INSURANCE DOCUMENT
+Case reference: DEMO-1001
+Document type: Application Summary
+
+Section: Proposed cover and premium
+Product label: Example Term Cover
+Proposed cover amount: INR 25,00,000
+Proposed annual premium: INR 12,000
+Application status: Draft materials for process review only
+
+This fictional text is provided only to test document intake and evidence
+comparison. It is not a quote, offer, application, or policy.

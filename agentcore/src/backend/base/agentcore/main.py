@@ -361,6 +361,11 @@ def create_app():
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[
+            "X-AgentCore-Notification-Email-Status",
+            "X-AgentCore-Warning",
+            "X-AgentCore-Warning-Title",
+        ],
     )
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)

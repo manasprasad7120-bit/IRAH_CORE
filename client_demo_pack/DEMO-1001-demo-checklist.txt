@@ -1,0 +1,12 @@
+SYNTHETIC DEMO FILE - NOT AN INSURER OR REGULATORY CHECKLIST
+Case reference: DEMO-1001
+Checklist type: Fictional checklist supplied only for this demo
+
+The review package should include:
+1. Application
+2. Product disclosure
+3. Suitability assessment record
+4. Signed acknowledgement record
+
+This list is invented for workflow testing. Do not treat it as legal advice,
+regulatory guidance, or a real insurer's requirement.
