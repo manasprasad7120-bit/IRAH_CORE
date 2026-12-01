@@ -27,8 +27,25 @@ with trusted TLS and put a WAF/reverse proxy in front of the public service.
 Terraform creates a resource group, VNet/subnets, private DNS zones and
 endpoints, AKS, Premium private ACR, Key Vault with RBAC, Blob Storage with
 managed-identity-only access, zone-redundant PostgreSQL, Managed Redis, Log
-Analytics, workload identity federation, and generated service/database
-secrets. The generated credentials are stored in Key Vault.
+Analytics, Azure Monitor managed Prometheus, Azure Managed Grafana, workload
+identity federation, and generated service/database secrets. The generated
+credentials are stored in Key Vault.
+
+AKS metrics are collected through the Azure Monitor metrics add-on and sent
+to the Azure Monitor workspace. The backend `/metrics` endpoint is scraped
+only in the `agentcore` namespace; the existing application dashboard queries
+both these application metrics and AKS pod/CPU/memory metrics. The backend
+workload identity and Grafana managed identity receive `Monitoring Data
+Reader` access scoped to this workspace.
+
+The shared workload identity also has `Key Vault Secrets Officer` on the
+application vault because the model registry stores provider API keys there.
+All pods using the `agentcore` service account can therefore create, update,
+and delete vault secrets; separate the model-service identity and secret store
+before production if that access is broader than intended.
+
+Managed Grafana Standard and Prometheus metric ingestion are billable. Review
+the Terraform plan and Azure pricing before approving infrastructure changes.
 
 Terraform state contains generated credentials and database connection URLs.
 Keep the remote state account private, restrict its firewall to the
@@ -42,7 +59,8 @@ not upload or commit local state/plan files.
    deployment permissions plus permission to create the role assignments
    in this stack. The pipeline identity also needs `Storage Blob Data
    Contributor` on the state account and AKS cluster-admin access through
-   Azure RBAC.
+   Azure RBAC. For Grafana and workload-identity data access, it must be
+   allowed to create the scoped `Monitoring Data Reader` role assignments.
 2. Sign in to Azure CLI and bootstrap the remote state account from a signed-in
    Entra user with permission to create the resource group, storage account,
    and role assignment. Run in PowerShell:
@@ -103,11 +121,12 @@ not upload or commit local state/plan files.
    workload identity federation; do not put a client secret or PAT in the
    repository. Set the pipeline's service connection name and the state
    variables listed below.
-7. In Azure DevOps pipeline variables, set these values (not secrets):
-   `TFSTATE_RESOURCE_GROUP`, `TFSTATE_STORAGE_ACCOUNT`, `TFSTATE_CONTAINER`
-   (`tfstate`), and `AZURE_SERVICE_CONNECTION`. Update
-   `AZURE_SERVICE_CONNECTION` in `azure-pipelines.yml` or replace the
-   placeholder with your actual service connection name.
+7. In Azure DevOps, set `TFSTATE_RESOURCE_GROUP`,
+   `TFSTATE_STORAGE_ACCOUNT`, and `TFSTATE_CONTAINER` (`tfstate`) as
+   non-secret pipeline variables for both pipelines, or put them in a variable
+   group linked to both. Confirm that `azureServiceConnection` in the root
+   `azure-pipelines.yml` and `AZURE_SERVICE_CONNECTION` in
+   `agentcore/azure-pipelines.yml` match the existing Azure service connection.
 8. Entra SSO is configured for users in this tenant and personal Microsoft
    accounts. Microsoft Entra's app audience also permits sign-in attempts from
    other organizations, but the backend rejects tokens outside this tenant
@@ -123,14 +142,27 @@ not upload or commit local state/plan files.
 
 ## Provision and deploy
 
-1. Run the `AgentCore` pipeline manually with
-   `provisionInfrastructure=true` only when you authorize creating billable
-   resources or after updating infrastructure settings. Terraform performs a
-   plan and apply. The private agent must resolve/reach the private endpoints.
-2. Give the service connection `Azure Kubernetes Service RBAC Cluster
+1. Every push to `main` runs Terraform first on `AgentCorePrivatePool`.
+   Terraform plans against the shared remote state and automatically applies
+   additions and in-place updates. If the plan includes any deletion or
+   replacement, the main pipeline stops before application deployment; review
+   the plan in that run and authorize those changes through the manual
+   `AgentCore` pipeline. The binary plan is kept only in the agent's temporary
+   directory and removed when the Terraform step exits.
+   Terraform runs on every main push so it can also detect infrastructure
+   drift. The private agent must resolve/reach the private endpoints.
+2. Run the `AgentCore` pipeline manually with
+   `provisionInfrastructure=true` when you explicitly authorize infrastructure
+   changes, including reviewed deletes or replacements. Terraform performs a
+   plan and apply in that manual run.
+   After provisioning, the output `managed_grafana_endpoint` is the Azure
+   Managed Grafana URL. Grant the intended Entra users the appropriate
+   Grafana role (for example, Grafana Viewer) on the Grafana resource; the
+   deployment identity's role assignment does not grant access to end users.
+3. Give the service connection `Azure Kubernetes Service RBAC Cluster
    Admin` on the created AKS cluster. The cluster uses a private API and
    disables local admin accounts.
-3. Connect to the private VNet from the agent or through an approved VPN.
+4. Connect to the private VNet from the agent or through an approved VPN.
    Read the reserved address with `terraform output -raw frontend_public_ip`
    and create the staging TLS secret in the `agentcore` namespace. Use this
    IP as the certificate SAN:
@@ -147,12 +179,14 @@ not upload or commit local state/plan files.
 
    Remove `tls.key` and `tls.crt` securely after creating the Kubernetes
    secret. Do not use this certificate for production.
-4. With the setup above complete, every push to `main` automatically runs the
-   application stage (`deployApplication=true`, infrastructure provisioning
-   disabled by default). It builds uniquely tagged Linux images, pushes them
+5. After Terraform succeeds, every push to `main` automatically runs the
+   application pipeline. It builds uniquely tagged Linux images, pushes them
    to private ACR, updates the Kubernetes deployments to those tags, and waits
-   for each rollout. A manual run can use the same defaults.
-5. The Graph-RAG and Pinecone Deployments are intentionally opt-in because
+   for each rollout. It discovers the Azure Monitor workspace, configures the
+   backend to query it with workload identity, and applies the AKS scrape
+   settings. If the workspace has not yet been provisioned, Terraform creates
+   it before the application deployment configures metrics.
+6. The Graph-RAG and Pinecone Deployments are intentionally opt-in because
    their external Neo4j/Pinecone credentials were not supplied. Add
    `neo4j-password` and `pinecone-api-key` to Key Vault using the Azure
    Portal's secret-entry UI. From the private agent, create the non-password
@@ -166,11 +200,32 @@ not upload or commit local state/plan files.
 
    Then run the pipeline with `deployExternalServices=true`. Do not put
    credentials in Git, pipeline YAML, or Terraform variables.
-6. Add your model-provider credentials and other optional integration
+7. Add your model-provider credentials and other optional integration
    secrets directly to Key Vault before configuring those integrations.
    Entra SSO on the IP endpoint is for staging only and may fail until the
    browser trusts its self-signed certificate. Use a domain with trusted TLS
    before production.
+
+## System email (SMTP)
+
+Password-reset and user-notification emails use authenticated SMTP. Create the
+Kubernetes Secret `agentcore-smtp` in namespace `agentcore` through an approved
+secure workflow; do not commit credentials or put them in pipeline YAML. The
+backend reads these keys from that Secret:
+
+- Required: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`,
+  `SMTP_FROM_EMAIL`
+- Optional: `SMTP_FROM_NAME`, `SMTP_USE_TLS` (defaults to `true`),
+  `SMTP_USE_SSL` (defaults to `false`)
+
+Use STARTTLS (`SMTP_USE_TLS=true`) or implicit TLS (`SMTP_USE_SSL=true`).
+After creating or updating the Secret, restart the backend Deployment so the
+new environment values are loaded:
+
+```bash
+kubectl rollout restart deployment/agentcore-backend -n agentcore
+kubectl rollout status deployment/agentcore-backend -n agentcore
+```
 
 ## Domain/TLS cutover
 

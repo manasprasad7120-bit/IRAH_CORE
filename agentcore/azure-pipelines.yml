@@ -91,6 +91,28 @@ stages:
                 BLOB_URL="$(terraform -chdir="$TF_DIR" output -raw storage_account_url)"
                 WORKLOAD_CLIENT_ID="$(terraform -chdir="$TF_DIR" output -raw workload_identity_client_id)"
                 PUBLIC_IP="$(terraform -chdir="$TF_DIR" output -raw frontend_public_ip)"
+                PROMETHEUS_RESOURCE_ID="$(az resource list \
+                  --resource-group "$RG_NAME" \
+                  --resource-type Microsoft.Monitor/accounts \
+                  --query "[?tags.application=='agentcore'].id | [0]" \
+                  --output tsv)"
+                PROMETHEUS_URL="http://localhost:9090"
+                METRICS_ENABLED=false
+                if [[ -n "$PROMETHEUS_RESOURCE_ID" ]]; then
+                  PROMETHEUS_URL="$(az resource show \
+                    --ids "$PROMETHEUS_RESOURCE_ID" \
+                    --api-version 2023-04-03 \
+                    --query properties.metrics.prometheusQueryEndpoint \
+                    --output tsv)"
+                  if [[ -z "$PROMETHEUS_URL" || "$PROMETHEUS_URL" == "None" ]]; then
+                    echo "Azure Monitor workspace has no Prometheus query endpoint." >&2
+                    exit 1
+                  fi
+                  PROMETHEUS_URL="${PROMETHEUS_URL%/}"
+                  METRICS_ENABLED=true
+                else
+                  echo "No AgentCore Azure Monitor workspace found; deploying with app metrics disabled."
+                fi
 
                 az acr login --name "$ACR_NAME"
                 build_and_push() {
@@ -131,10 +153,13 @@ stages:
                 sed "s#REPLACE_WITH_WORKLOAD_IDENTITY_CLIENT_ID#$WORKLOAD_CLIENT_ID#g" \
                   "$K8S_DIR/service-account.yaml" | kubectl apply -f -
                 kubectl apply -f "$K8S_DIR/namespace.yaml"
-                for manifest in backend.yaml frontend.yaml services.yaml; do
+                for manifest in backend.yaml frontend.yaml services.yaml prometheus-scrape-configmap.yaml; do
                   sed "s#REPLACE_WITH_ACR#$ACR_SERVER#g" "$K8S_DIR/$manifest" |
                     sed "s#REPLACE_WITH_PUBLIC_IP#$PUBLIC_IP#g" |
                     sed "s#REPLACE_WITH_AZURE_RESOURCE_GROUP#$RG_NAME#g" |
+                    sed "s#REPLACE_WITH_METRICS_ENABLED#$METRICS_ENABLED#g" |
+                    sed "s#REPLACE_WITH_PROMETHEUS_URL#$PROMETHEUS_URL#g" |
+                    sed "s#REPLACE_WITH_AZURE_PROMETHEUS_RESOURCE_ID#$PROMETHEUS_RESOURCE_ID#g" |
                     sed "s/:latest/:$IMAGE_TAG/g" |
                     kubectl apply -f -
                 done

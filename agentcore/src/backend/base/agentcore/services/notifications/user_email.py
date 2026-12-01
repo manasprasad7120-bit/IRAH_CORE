@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email.message import EmailMessage
 from html import escape
 import logging
@@ -20,6 +20,8 @@ class SmtpConfig:
     port: int
     from_email: str
     from_name: str | None
+    username: str
+    password: str = field(repr=False)
     use_tls: bool
     use_ssl: bool
     timeout_seconds: int
@@ -37,6 +39,14 @@ def _coalesce_setting(
                 return stripped
         elif value is not None:
             return str(value)
+    return None
+
+
+def _coalesce_secret_setting(settings, *names: str) -> str | None:
+    for name in names:
+        value = getattr(settings, name, None)
+        if isinstance(value, str) and value.strip():
+            return value
     return None
 
 
@@ -67,13 +77,19 @@ def _load_smtp_config(settings) -> SmtpConfig:
     host = _coalesce_setting(settings, "smtp_host", "smtp_server")
     port_raw = _coalesce_int_setting(settings, "smtp_port", default=0)
     from_email = _coalesce_setting(settings, "smtp_from_email", "smtp_from")
+    username = _coalesce_setting(settings, "smtp_username", "smtp_user")
+    password = _coalesce_secret_setting(settings, "smtp_password")
 
     if not host or not port_raw or not from_email:
         raise ValueError("SMTP is not fully configured.")
+    if not username or password is None:
+        raise ValueError("SMTP authentication requires SMTP_USERNAME and SMTP_PASSWORD.")
 
     from_name = _coalesce_setting(settings, "smtp_from_name")
     use_ssl = _coalesce_bool_setting(settings, "smtp_use_ssl", default=False)
     use_tls = _coalesce_bool_setting(settings, "smtp_use_tls", default=not use_ssl)
+    if not use_tls and not use_ssl:
+        raise ValueError("Authenticated SMTP requires TLS. Enable SMTP_USE_TLS or SMTP_USE_SSL.")
     # Cap the worst-case SMTP wait at 7s. Healthy SMTP completes well under a
     # second; the previous 20s default meant a misconfigured/slow mail server
     # blocked every user-edit request for up to 20 seconds. Override via the
@@ -85,6 +101,8 @@ def _load_smtp_config(settings) -> SmtpConfig:
         port=port_raw,
         from_email=from_email,
         from_name=from_name,
+        username=username,
+        password=password,
         use_tls=use_tls,
         use_ssl=use_ssl,
         timeout_seconds=timeout_seconds,
@@ -151,14 +169,9 @@ def _send_message_sync(
             timeout=smtp_config.timeout_seconds,
             context=ssl.create_default_context(),
         ) as server:
+            server.ehlo()
+            server.login(smtp_config.username, smtp_config.password)
             server.send_message(message)
-
-
-
-
-
-
-            
         logger.info("Notification email sent successfully via SMTP_SSL.")
         return
 
@@ -171,6 +184,7 @@ def _send_message_sync(
         if smtp_config.use_tls:
             server.starttls(context=ssl.create_default_context())
             server.ehlo()
+        server.login(smtp_config.username, smtp_config.password)
         server.send_message(message)
     logger.info("Notification email sent successfully via SMTP.")
 

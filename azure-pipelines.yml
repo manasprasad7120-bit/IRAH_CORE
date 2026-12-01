@@ -20,8 +20,89 @@ variables:
   msalPostLogoutRedirectUri: 'https://irahsolutions.in'
 
 stages:
+  - stage: Terraform
+    displayName: Plan and apply safe infrastructure changes
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: TerraformApply
+        pool:
+          name: AgentCorePrivatePool
+        steps:
+          - checkout: self
+
+          - task: AzureCLI@2
+            displayName: Plan Terraform and apply non-destructive changes
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: $(Build.SourcesDirectory)/agentcore/infra/terraform
+              inlineScript: |
+                set -euo pipefail
+
+                for variable_name in TFSTATE_RESOURCE_GROUP TFSTATE_STORAGE_ACCOUNT TFSTATE_CONTAINER; do
+                  variable_value="${!variable_name:-}"
+                  if [[ -z "$variable_value" || "$variable_value" == *"$variable_name"* ]]; then
+                    echo "Required Azure DevOps pipeline variable is missing: $variable_name" >&2
+                    exit 1
+                  fi
+                done
+
+                terraform init -input=false \
+                  -backend-config="resource_group_name=$TFSTATE_RESOURCE_GROUP" \
+                  -backend-config="storage_account_name=$TFSTATE_STORAGE_ACCOUNT" \
+                  -backend-config="container_name=$TFSTATE_CONTAINER" \
+                  -backend-config="key=agentcore-prod.tfstate" \
+                  -backend-config="use_azuread_auth=true"
+
+                plan_file="$PLAN_FILE"
+                trap 'rm -f "$plan_file"' EXIT
+
+                plan_exit_code=0
+                terraform plan -input=false -no-color -detailed-exitcode \
+                  -out="$plan_file" || plan_exit_code=$?
+
+                if [[ "$plan_exit_code" -eq 0 ]]; then
+                  echo "Terraform reports no infrastructure changes."
+                  exit 0
+                fi
+                if [[ "$plan_exit_code" -ne 2 ]]; then
+                  echo "Terraform plan failed with exit code $plan_exit_code." >&2
+                  exit "$plan_exit_code"
+                fi
+
+                has_deletes="$(terraform show -json "$plan_file" | python3 -c '
+                import json
+                import sys
+
+                plan = json.load(sys.stdin)
+                has_deletes = any(
+                    "delete" in change.get("change", {}).get("actions", [])
+                    for change in plan.get("resource_changes", [])
+                )
+                print("true" if has_deletes else "false")
+                ')"
+                if [[ "$has_deletes" == "true" ]]; then
+                  echo "##vso[task.logissue type=error]Terraform planned a delete or replacement. Automatic apply is blocked; review and authorize it through the manual AgentCore infrastructure pipeline."
+                  exit 1
+                fi
+                if [[ "$has_deletes" != "false" ]]; then
+                  echo "Could not safely determine whether the Terraform plan deletes resources." >&2
+                  exit 1
+                fi
+
+                echo "Applying planned additions and in-place updates."
+                terraform apply -input=false -no-color -auto-approve "$plan_file"
+            env:
+              TFSTATE_RESOURCE_GROUP: $(TFSTATE_RESOURCE_GROUP)
+              TFSTATE_STORAGE_ACCOUNT: $(TFSTATE_STORAGE_ACCOUNT)
+              TFSTATE_CONTAINER: $(TFSTATE_CONTAINER)
+              PLAN_FILE: $(Agent.TempDirectory)/agentcore-$(Build.BuildId).tfplan
+
   - stage: BuildDeploy
     displayName: Build, push, and deploy services
+    dependsOn: Terraform
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
     jobs:
       - job: BuildDeploy
         pool:
@@ -74,7 +155,7 @@ stages:
               build_and_push agentcore-pinecone-service "$BUILD_SOURCESDIRECTORY/agentcore/src/services/pinecone-service"
 
               mkdir -p "$MANIFEST_DIR"
-              for manifest in backend.yaml frontend.yaml services.yaml; do
+              for manifest in backend.yaml frontend.yaml services.yaml prometheus-scrape-configmap.yaml; do
                 sed \
                   -e "s|REPLACE_WITH_ACR|$ACR_SERVER|g" \
                   -e "s|REPLACE_WITH_PUBLIC_IP|$FRONTEND_PUBLIC_IP|g" \
@@ -108,9 +189,38 @@ stages:
               inlineScript: |
                 set -euo pipefail
 
+                prometheus_resource_id="$(az resource list \
+                  --resource-group "$AKS_RESOURCE_GROUP" \
+                  --resource-type Microsoft.Monitor/accounts \
+                  --query "[?tags.application=='agentcore'].id | [0]" \
+                  --output tsv)"
+                metrics_enabled=false
+                prometheus_url="http://localhost:9090"
+                if [[ -n "$prometheus_resource_id" ]]; then
+                  prometheus_url="$(az resource show \
+                    --ids "$prometheus_resource_id" \
+                    --api-version 2023-04-03 \
+                    --query properties.metrics.prometheusQueryEndpoint \
+                    --output tsv)"
+                  if [[ -z "$prometheus_url" || "$prometheus_url" == "None" ]]; then
+                    echo "Azure Monitor workspace has no Prometheus query endpoint." >&2
+                    exit 1
+                  fi
+                  prometheus_url="${prometheus_url%/}"
+                  metrics_enabled=true
+                else
+                  echo "No AgentCore Azure Monitor workspace found; deploying with app metrics disabled."
+                fi
+
+                sed -i \
+                  -e "s|REPLACE_WITH_METRICS_ENABLED|$metrics_enabled|g" \
+                  -e "s|REPLACE_WITH_PROMETHEUS_URL|$prometheus_url|g" \
+                  -e "s|REPLACE_WITH_AZURE_PROMETHEUS_RESOURCE_ID|$prometheus_resource_id|g" \
+                  backend.yaml
+
                 command="$(cat <<'EOF'
                 set -euo pipefail
-                kubectl apply -f backend.yaml -f frontend.yaml -f services.yaml
+                kubectl apply -f backend.yaml -f frontend.yaml -f services.yaml -f prometheus-scrape-configmap.yaml
                 kubectl rollout status deployment/agentcore-backend -n agentcore --timeout=10m
                 kubectl rollout status deployment/agentcore-frontend -n agentcore --timeout=10m
                 kubectl rollout status deployment/model-service -n agentcore --timeout=10m
@@ -126,7 +236,8 @@ stages:
                   --command "$command" \
                   --file backend.yaml \
                   --file frontend.yaml \
-                  --file services.yaml
+                  --file services.yaml \
+                  --file prometheus-scrape-configmap.yaml
 
                 optional_command="$(cat <<'EOF'
                 set -euo pipefail

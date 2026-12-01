@@ -193,8 +193,9 @@ KPI_PRESETS = [
         "name": "CPU Saturation %",
         "section": "Infrastructure",
         "query": (
-            "100 * avg(rate(container_cpu_usage_seconds_total"
+            "100 * sum(rate(container_cpu_usage_seconds_total"
             '{container!="POD", container!=""}[5m]))'
+            ' / sum(kube_node_status_capacity{resource="cpu"})'
         ),
         "unit": "%",
         "thresholds": {"green": 70, "yellow": 85},
@@ -288,8 +289,9 @@ CHART_PRESETS = [
             {
                 "label": "CPU %",
                 "query": (
-                    "100 * avg(rate(container_cpu_usage_seconds_total"
+                    "100 * sum(rate(container_cpu_usage_seconds_total"
                     '{container!="POD", container!=""}[5m]))'
+                    ' / sum(kube_node_status_capacity{resource="cpu"})'
                 ),
             },
             {

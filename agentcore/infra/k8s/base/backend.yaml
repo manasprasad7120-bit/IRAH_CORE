@@ -15,6 +15,10 @@ spec:
       labels:
         app: agentcore-backend
         azure.workload.identity/use: "true"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /metrics
+        prometheus.io/port: "7860"
     spec:
       enableServiceLinks: false
       serviceAccountName: agentcore
@@ -28,6 +32,9 @@ spec:
           envFrom:
             - configMapRef:
                 name: agentcore-runtime
+            - secretRef:
+                name: agentcore-smtp
+                optional: true
           env:
             - name: AGENTCORE_KEY_VAULT_URL
               valueFrom:
@@ -76,6 +83,12 @@ spec:
               value: "7860"
             - name: ALEMBIC_LOG_FILE
               value: /tmp/agentcore/alembic.log
+            - name: AGENTCORE_METRICS_ENABLED
+              value: "REPLACE_WITH_METRICS_ENABLED"
+            - name: PROMETHEUS_URL
+              value: "REPLACE_WITH_PROMETHEUS_URL"
+            - name: AZURE_PROMETHEUS_RESOURCE_ID
+              value: "REPLACE_WITH_AZURE_PROMETHEUS_RESOURCE_ID"
           readinessProbe:
             httpGet:
               path: /health

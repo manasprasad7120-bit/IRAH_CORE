@@ -46,3 +46,15 @@ output "frontend_public_ip" {
   value = azurerm_public_ip.frontend.ip_address
 }
 
+output "azure_monitor_workspace_resource_id" {
+  value = azurerm_monitor_workspace.prometheus.id
+}
+
+output "azure_monitor_workspace_query_endpoint" {
+  value = trimsuffix(azurerm_monitor_workspace.prometheus.query_endpoint, "/")
+}
+
+output "managed_grafana_endpoint" {
+  value = azurerm_dashboard_grafana.main.endpoint
+}
+

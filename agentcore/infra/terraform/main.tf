@@ -128,6 +128,67 @@ resource "azurerm_log_analytics_workspace" "main" {
   tags                = var.tags
 }
 
+resource "azurerm_monitor_workspace" "prometheus" {
+  name                = "${local.common_name}-prom"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  tags                = var.tags
+}
+
+resource "azurerm_monitor_data_collection_endpoint" "prometheus" {
+  name                = "${local.common_name}-prom-dce"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  kind                = "Linux"
+  tags                = var.tags
+}
+
+resource "azurerm_monitor_data_collection_rule" "prometheus" {
+  name                        = "${local.common_name}-prom-dcr"
+  location                    = azurerm_resource_group.main.location
+  resource_group_name         = azurerm_resource_group.main.name
+  data_collection_endpoint_id = azurerm_monitor_data_collection_endpoint.prometheus.id
+  kind                        = "Linux"
+  description                 = "AKS Prometheus collection for AgentCore."
+  tags                        = var.tags
+
+  destinations {
+    monitor_account {
+      monitor_account_id = azurerm_monitor_workspace.prometheus.id
+      name               = "agentcore-prometheus-workspace"
+    }
+  }
+
+  data_flow {
+    streams      = ["Microsoft-PrometheusMetrics"]
+    destinations = ["agentcore-prometheus-workspace"]
+  }
+
+  data_sources {
+    prometheus_forwarder {
+      streams = ["Microsoft-PrometheusMetrics"]
+      name    = "agentcore-prometheus-forwarder"
+    }
+  }
+}
+
+resource "azurerm_dashboard_grafana" "main" {
+  name                  = "${local.common_name}-grafana"
+  location              = azurerm_resource_group.main.location
+  resource_group_name   = azurerm_resource_group.main.name
+  grafana_major_version = 12
+  sku                   = "Standard"
+  tags                  = var.tags
+
+  identity {
+    type = "SystemAssigned"
+  }
+
+  azure_monitor_workspace_integrations {
+    resource_id = azurerm_monitor_workspace.prometheus.id
+  }
+}
+
 resource "azurerm_public_ip" "frontend" {
   name                = "${local.common_name}-frontend-ip"
   resource_group_name = azurerm_resource_group.main.name
@@ -484,12 +545,24 @@ resource "azurerm_kubernetes_cluster" "main" {
     log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
   }
 
+  monitor_metrics {
+    annotations_allowed = null
+    labels_allowed      = null
+  }
+
   depends_on = [
     azurerm_role_assignment.aks_vnet,
     azurerm_role_assignment.aks_acr_pull,
     azurerm_role_assignment.aks_frontend_ip,
     azurerm_role_assignment.aks_kubelet_identity_operator,
   ]
+}
+
+resource "azurerm_monitor_data_collection_rule_association" "prometheus" {
+  name                    = "${local.common_name}-prom-dcra"
+  target_resource_id      = azurerm_kubernetes_cluster.main.id
+  data_collection_rule_id = azurerm_monitor_data_collection_rule.prometheus.id
+  description             = "Associates AKS with the AgentCore Prometheus workspace."
 }
 
 resource "azurerm_federated_identity_credential" "workload" {
@@ -503,7 +576,7 @@ resource "azurerm_federated_identity_credential" "workload" {
 
 resource "azurerm_role_assignment" "workload_key_vault" {
   scope                = azurerm_key_vault.main.id
-  role_definition_name = "Key Vault Secrets User"
+  role_definition_name = "Key Vault Secrets Officer"
   principal_id         = azurerm_user_assigned_identity.workload.principal_id
 }
 
@@ -511,6 +584,18 @@ resource "azurerm_role_assignment" "workload_blob" {
   scope                = azurerm_storage_account.main.id
   role_definition_name = "Storage Blob Data Contributor"
   principal_id         = azurerm_user_assigned_identity.workload.principal_id
+}
+
+resource "azurerm_role_assignment" "workload_prometheus_reader" {
+  scope                = azurerm_monitor_workspace.prometheus.id
+  role_definition_name = "Monitoring Data Reader"
+  principal_id         = azurerm_user_assigned_identity.workload.principal_id
+}
+
+resource "azurerm_role_assignment" "grafana_prometheus_reader" {
+  scope                = azurerm_monitor_workspace.prometheus.id
+  role_definition_name = "Monitoring Data Reader"
+  principal_id         = azurerm_dashboard_grafana.main.identity[0].principal_id
 }
 
 resource "azurerm_role_assignment" "terraform_key_vault_admin" {
