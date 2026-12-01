@@ -4,9 +4,7 @@ COPY --from=ghcr.io/astral-sh/uv@sha256:4b96ee9429583983fd172c33a02ecac5242d63fb
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DEFAULT_TIMEOUT=60 \
-    PIP_RETRIES=8 \
+    PATH="/app/.venv/bin:$PATH" \
     UV_HTTP_TIMEOUT=60 \
     UV_HTTP_RETRIES=8 \
     CONFIG_DIR=/tmp/agentcore
@@ -15,7 +13,7 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
 COPY base ./base
-RUN uv pip install --system .
+RUN uv sync --frozen --no-dev
 
 RUN useradd --create-home --uid 10001 agentcore \
     && mkdir -p /tmp/agentcore \
